@@ -201,22 +201,22 @@ test('PDF source routes replay the steps of tests/fixtures/source and match serv
     if (Array.isArray(v)) return v.map(x => norm(x, volatile));
     if (!v || typeof v !== 'object') return v;
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'pdf' && x ? '<pdf>'
-      : (k === 'file' || k === 'name') && /^source-[0-9a-f]{32}\.pdf$/.test(x) ? '<file>' : k === 'revision' && /^[0-9a-f]{32}$/.test(x) ? '<revision>'
+      : (k === 'file' || k === 'name') && /^source-[0-9a-f]{32}\.pdf$/.test(x) ? '<file>' : k === 'revision' && /^[0-9a-f]{32}$/.test(x) ? '<revision>' : k === 'over' ? '<over>'
       : k === 'key' && volatile ? '<key>' : norm(x, volatile)]));
   };
   const pick = r => Object.fromEntries(['slug', 'offset', 'anchors', 'source', 'draft'].map(k => [k, r[k]]));
-  const revisions = [], got = [];
+  const revisions = [], overs = [], got = [];
   for (const step of ops.steps) {
     try {
       let r;
       if (step.op === 'view') r = pick(await router.handle('GET', `/api/projects/${slug}`));
       else if (step.op === 'stage') {
         const v = await router.handle('POST', `/api/projects/${slug}/source/pdf`, pdfBlob('%PDF-x'), {'X-Page-Count': String(step.count), 'X-Filename': encodeURIComponent(step.title)});
-        revisions.push(v.draft.revision);
+        revisions.push(v.draft.revision); overs.push(v.draft.over);
         r = {draft: v.draft, offset: v.offset, anchors: v.anchors, source: v.source};
       } else if (step.op === 'mapping') {
         const body = {...step.body};
-        if ('source' in body) { const k = {$draft: -1, $previous: -2}[body.source]; if (k !== undefined) body.source = revisions.at(k) ?? ''; }
+        if ('source' in body) { const k = {$draft: -1, $previous: -2}[body.source]; if (k !== undefined) { body.source = revisions.at(k) ?? ''; body.over = overs.at(k); } }
         r = pick(await router.handle('POST', `/api/projects/${slug}/mapping`, body));
       } else if (step.op === 'image') r = await router.handle('GET', `/api/projects/${slug}/image?index=${step.index}${step.draft ? `&draft=${revisions.at(-1)}` : ''}`);
       else r = (await router.handle('GET', `/api/projects/${slug}/pages/${step.i}`)).image;
@@ -316,7 +316,7 @@ test('source/pdf, attach and mapping validate like server.py', async () => {
   assert.equal(staged.draft.title, 'a b.pdf');
   assert.equal((await router.handle('GET', `/api/projects/${slug}`)).source, null);  // 確定するまで何も変わらない
   assert.equal(LocalStore.files.size, 0);
-  const done = await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, offset: 1});
+  const done = await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, over: staged.draft.over, offset: 1});
   assert.deepEqual([done.source.file, done.source.count, done.offset, done.anchors], [staged.draft.file, 3, 1, []]);
   assert.equal(LocalStore.files.size, 1);
   router.revokeUrls();
@@ -362,7 +362,7 @@ test('retired URLs go to the releaser: confirm, replace and re-attach leave no p
   await settle();
   assert.deepEqual(released, [draftUrl]);
   const draft2Url = (await router.handle('GET', `/api/projects/${slug}/image?index=0&draft=${second.revision}`)).pdf;
-  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: second.revision, offset: 0});  // 確定
+  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: second.revision, over: second.over, offset: 0});  // 確定
   await settle();
   assert.deepEqual(released, [draftUrl, draft2Url]);
   const first = (await router.handle('GET', `/api/projects/${slug}/pages/0`)).image.pdf;
@@ -370,7 +370,7 @@ test('retired URLs go to the releaser: confirm, replace and re-attach leave no p
   // 資料の置き換え：古い PDF の URL も手放す
   d = await staged(4);
   const draft3Url = (await router.handle('GET', `/api/projects/${slug}/image?index=0&draft=${d.revision}`)).pdf;
-  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: d.revision});
+  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: d.revision, over: d.over});
   await settle();
   assert.deepEqual(released.slice(2).sort(), [draft3Url, first].sort());
   const second_file = (await router.handle('GET', `/api/projects/${slug}/pages/0`)).image.pdf;
@@ -390,7 +390,7 @@ test('confirming is refused when another tab changed the source meanwhile, until
   const a = tab(), b = tab(); // each tab has its own drafts
   const {slug} = await a.handle('POST', '/api/projects/upload-text', new Blob(['one PageV01P001\n']), {'X-Filename': 'two-tabs'});
   const pick = async t => (await t.handle('POST', `/api/projects/${slug}/source/pdf`, pdfBlob('%PDF-x'), {'X-Page-Count': '1', 'X-Filename': 'f.pdf'})).draft;
-  const confirm = (t, d) => t.handle('POST', `/api/projects/${slug}/mapping`, {source: d.revision, offset: 0});
+  const confirm = (t, d) => t.handle('POST', `/api/projects/${slug}/mapping`, {source: d.revision, over: d.over, offset: 0});
   const first = await pick(a), other = await pick(b);
   assert.deepEqual(first.replaces, []);
   await confirm(b, other);
@@ -400,7 +400,8 @@ test('confirming is refused when another tab changed the source meanwhile, until
   assert.ok(await LocalStore.getFile(slug, other.file));
   const again = (await a.handle('POST', `/api/projects/${slug}/source/draft`, {draft: first.revision})).draft;
   assert.deepEqual(again.replaces.map(f => f.name), [other.file]);
-  await confirm(a, first);
+  await assert.rejects(confirm(a, first), e => e.status === 409); // the old screen still shows the old list
+  await confirm(a, again);
   assert.equal(await LocalStore.getFile(slug, other.file), undefined);
   assert.ok(await LocalStore.getFile(slug, first.file));
   await assert.rejects(a.handle('POST', `/api/projects/${slug}/source/draft`, {draft: first.revision}), e => e.status === 409);
@@ -420,7 +421,7 @@ test('clearDrafts drops the staged PDF of every project except the one in setup'
   await settle();
   assert.deepEqual(released, [url]);
   assert.deepEqual(router.urlsOf(slug, true), []);
-  await status(router.handle('POST', `/api/projects/${slug}/mapping`, {source: d.revision}), 409);
+  await status(router.handle('POST', `/api/projects/${slug}/mapping`, {source: d.revision, over: d.over}), 409);
   await status(router.handle('GET', `/api/projects/${slug}/image?index=0&draft=${d.revision}`), 409);
   router.revokeUrls();
 });
@@ -513,7 +514,7 @@ test('source/ia stages a source from the manifest, retrying 504s, and mapping co
   assert.equal(img.unavailable, Sources.FOREIGN_SERVICE);
   await status(router.handle('GET', `/api/projects/${slug}/image?index=1&draft=nope`), 409);
   assert.deepEqual((await router.handle('GET', `/api/projects/${slug}/image?index=9&draft=${staged.draft.revision}`)), {index: 9, missing: true, count: 3});
-  const done = await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, offset: 1, clear_anchors: true});
+  const done = await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, over: staged.draft.over, offset: 1, clear_anchors: true});
   assert.deepEqual([done.source.type, done.source.count, done.source.revision === staged.draft.revision, done.offset, 'pages' in done.source], ['ia', 3, true, 1, false]);
   const pg = (await router.handle('GET', `/api/projects/${slug}/pages/0`)).image;
   assert.deepEqual([pg.index, pg.label, pg.url, pg.unavailable], [1, '1', undefined, Sources.FOREIGN_SERVICE]);
@@ -610,7 +611,7 @@ test('an IA project restored from a backup (pdf_file without a Blob) shows the o
   await router.handle('POST', `/api/projects/${slug}/source/ia/pdf/attach`, iaPdfBlob(), {'X-Revision': 'rev1', 'X-Page-Count': '3'});
   assert.equal(LocalStore.files.size, 1);
   const staged = await router.handle('POST', `/api/projects/${slug}/source/ia`, {id: 'synthetic-book'});
-  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision});
+  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, over: staged.draft.over});
   assert.equal(LocalStore.files.size, 0);
   assert.equal((await LocalStore.getProject(slug)).source.pdf_file, undefined);
   router.revokeUrls();
@@ -622,7 +623,7 @@ test('DELETE removes the project, its work, files and staged source like server.
   await router.handle('PUT', `/api/projects/${slug}/pages/0`, {text: 'edited', revision: 0});
   await router.handle('PUT', `/api/projects/${other}/pages/0`, {text: 'kept', revision: 0});
   const staged = await router.handle('POST', `/api/projects/${slug}/source/pdf`, pdfBlob(), {'X-Page-Count': '3', 'X-Filename': 'a.pdf'});
-  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, offset: 0});
+  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, over: staged.draft.over, offset: 0});
   await router.handle('POST', `/api/projects/${slug}/source/pdf`, pdfBlob('%PDF-two'), {'X-Page-Count': '3', 'X-Filename': 'b.pdf'});  // 未確定の資料
   await router.handle('GET', `/api/projects/${slug}/pages/0`);
   assert.ok(router.urlsOf(slug, true).length >= 1);
@@ -798,7 +799,7 @@ test('OCR: a mapping change while the API call is in flight saves nothing (409);
 test('OCR on a PDF page: the page image comes from the screen as a data URL, like http mode', ocrWorld(async world => {
   const {router, slug} = await fresh();
   const staged = await router.handle('POST', `/api/projects/${slug}/source/pdf`, pdfBlob(), {'X-Page-Count': '3', 'X-Filename': 'a.pdf'});
-  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, offset: 0});
+  await router.handle('POST', `/api/projects/${slug}/mapping`, {source: staged.draft.revision, over: staged.draft.over, offset: 0});
   await setKey(router);
   const url = ocrUrl(slug);
   for (const image of [undefined, '', 'data:image/gif;base64,AAAA', 'data:image/jpeg;base64,', 'http://x/y.jpg'])

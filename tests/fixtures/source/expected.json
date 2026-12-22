@@ -212,7 +212,8 @@
      "name": "fixture.pdf",
      "size": 12
     }
-   ]
+   ],
+   "over": "<over>"
   },
   "offset": 0,
   "anchors": [
@@ -304,7 +305,8 @@
      "name": "<file>",
      "size": 6
     }
-   ]
+   ],
+   "over": "<over>"
   },
   "offset": 1,
   "anchors": [],
@@ -328,7 +330,8 @@
      "name": "<file>",
      "size": 6
     }
-   ]
+   ],
+   "over": "<over>"
   },
   "offset": 1,
   "anchors": [],

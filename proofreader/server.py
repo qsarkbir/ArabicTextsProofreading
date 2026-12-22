@@ -46,7 +46,6 @@ CLIENT_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
 PDF_LIMIT = 500 * 1024 * 1024
 PDF_JOBS, PDF_INFO, PDF_MISMATCH, PDF_LOCK = {}, {}, {}, threading.Lock()  # slug -> download job / (revision, ia_pdf info) / (revision, message)
 DRAFTS = {}  # slug -> scan source chosen in setup, applied only when the mapping is confirmed
-STAGED_OVER = {}  # slug -> what the user was told the draft replaces (replaced_state)
 
 
 def route(method, pattern):
@@ -107,15 +106,14 @@ def stage(slug, src):
 
 
 def draft_view(slug, src):
-    """The draft with the PDFs that confirming it deletes; set_mapping refuses if these have changed since."""
+    """The draft with the PDFs that confirming it deletes. `over` stands for what was shown: set_mapping needs it back and refuses if it is out of date."""
     old = store.load(slug)["source"]
     replaces = replaced_pdfs(slug, old)
-    STAGED_OVER[slug] = replaced_state(old, replaces)
-    return project_view(slug) | {"draft": source_view(src) | {"replaces": replaces}}
+    return project_view(slug) | {"draft": source_view(src) | {"replaces": replaces, "over": replaced_state(old, replaces)}}
 
 
 def replaced_state(old, replaces):
-    return old and [old.get(k) for k in ("type", "revision", "id", "file")], [f["name"] for f in replaces]
+    return json.dumps([old and [old.get(k) for k in ("type", "revision", "id", "file")], [f["name"] for f in replaces]])
 
 
 def replaced_pdfs(slug, old):
@@ -251,7 +249,6 @@ def delete_project(h, slug):
     except store.Busy:
         raise ApiError("PDFのダウンロード中または表示中は削除できません。しばらくしてからもう一度試してください（データは変わっていません）", HTTPStatus.CONFLICT)
     DRAFTS.pop(slug, None)
-    STAGED_OVER.pop(slug, None)
     with PDF_LOCK:  # a running download notices its job is gone and stops
         for d in (PDF_JOBS, PDF_INFO, PDF_MISMATCH):
             d.pop(slug, None)
@@ -503,7 +500,7 @@ def set_mapping(h, slug):
             old, new = p["source"], draft_for(slug, body["source"])
             if new["type"] == "pdf" and not store.file_path(slug, new["file"]).is_file():
                 raise ApiError("選んだPDFが見つかりません。PDFを選び直してください", HTTPStatus.CONFLICT)
-            if STAGED_OVER.get(slug) != replaced_state(old, replaced_pdfs(slug, old)):  # never delete a PDF the user was not told about
+            if body.get("over") != replaced_state(old, replaced_pdfs(slug, old)):  # never delete a PDF the user was not told about
                 raise ApiError("この画面を開いている間に、現在の資料が変更されました。内容を確かめて、もう一度確定してください", HTTPStatus.CONFLICT)
             p["source"], p["offset"], p["anchors"] = new, 0, []
         apply_mapping(p, body)
@@ -511,7 +508,6 @@ def set_mapping(h, slug):
     if new:
         if DRAFTS.get(slug) is new:
             DRAFTS.pop(slug, None)
-            STAGED_OVER.pop(slug, None)
         drop_replaced(slug, old)
     return project_view(slug)
 

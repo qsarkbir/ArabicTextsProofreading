@@ -18,7 +18,7 @@ class UnusedPdfTests(unittest.TestCase):
         root = patch.object(store, 'ROOT', Path(self.temp.name))
         root.start()
         self.addCleanup(root.stop)
-        for d in (store._cache, server.DRAFTS, server.STAGED_OVER, server.PDF_JOBS, server.PDF_INFO, server.PDF_MISMATCH):
+        for d in (store._cache, server.DRAFTS, server.PDF_JOBS, server.PDF_INFO, server.PDF_MISMATCH):
             d.clear()
             self.addCleanup(d.clear)
         self.slug = store.create({'uri': 'fixture', 'text': 'alpha PageV01P001\n', 'meta': {}})['slug']
@@ -41,7 +41,7 @@ class UnusedPdfTests(unittest.TestCase):
         return server.set_pdf(Request(data=b'%PDF-new', headers={'X-Page-Count': '1'}), self.slug)['draft']
 
     def confirm(self, draft):
-        return server.set_mapping(Request({'source': draft['revision'], 'offset': 0}), self.slug)
+        return server.set_mapping(Request({'source': draft['revision'], 'over': draft['over'], 'offset': 0}), self.slug)
 
     def test_confirming_deletes_the_previous_pdf_only_after_saving(self):
         self.put(OLD)
@@ -135,9 +135,15 @@ class UnusedPdfTests(unittest.TestCase):
             self.confirm(draft)
         self.assertEqual(cm.exception.status, 409)
         self.assertEqual((store.load(self.slug)['source']['type'], self.names()), ('ia', {'ia-one.pdf', draft['file']}))
+        with patch.object(server, 'project_view', side_effect=OSError('lost')), self.assertRaises(OSError):
+            server.review_draft(Request({'draft': draft['revision']}), self.slug)
+        for shown in (draft, {'revision': draft['revision'], 'over': None}):  # the new list never reached the screen
+            with self.assertRaises(server.ApiError):
+                self.confirm(shown)
+        self.assertIn('ia-one.pdf', self.names())
         again = server.review_draft(Request({'draft': draft['revision']}), self.slug)['draft']
         self.assertEqual([f['name'] for f in again['replaces']], ['ia-one.pdf'])
-        self.confirm(draft)
+        self.confirm(again)
         self.assertEqual(self.names(), {draft['file']})
 
     def test_a_refused_attach_or_mapping_writes_nothing(self):

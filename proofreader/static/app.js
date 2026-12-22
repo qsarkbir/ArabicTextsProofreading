@@ -480,6 +480,7 @@ async function setupView(slug, from, life) {
           ? '確定すると資料を切り替え、これまでの画像の対応と途中ページの補正を解除します。'
           : '対応を変更して確定すると、途中ページの補正を解除して全ページに適用します。'}「キャンセル」では何も変更しません。</p>
         ${draft?.replaces?.length ? `<p class="help" id="replaces"><b>確定すると、前のPDF（${megabytes(draft.replaces.reduce((n, f) => n + f.size, 0))}）は${browserMode ? 'このブラウザ' : '作業フォルダー'}から削除され、元に戻せません。</b>元のPDFが手元に無い場合は、確定する前に保存してください${browserMode ? '。' : `（${draft.replaces.map(f => `<a target="_blank" rel="noopener" href="/api/projects/${slug}/files/${encodeURIComponent(f.name)}">前のPDFを開く</a>`).join('、')}）。`}</p>` : ''}
+        <p class="err" id="stale" role="alert" hidden></p>
         <div class="row">
           <span>資料：<b>${esc(src.title || src.id || '')}</b>（${total}枚）${draft ? ' <span class="badge b-warn">未確定</span>' : ''}</span>
           <button id="chg">資料を選び直す</button>
@@ -531,24 +532,33 @@ async function setupView(slug, from, life) {
     $('#imgn').onchange = e => { img = (parseInt(e.target.value, 10) || 1) - 1; show(); };
     $('#chg').onclick = () => { if (browserMode) LocalRouter.clearDrafts(null); renderSource().catch(e => { if (life.alive) toast(e.message, true); }); };
     $('#cancel').onclick = cancel;
+    // 別のタブで資料が変わった：いま消えることになる PDF を示し直す。示せるまで、この画面では確定できない
+    const review = async () => {
+      const note = $('#stale');
+      note.hidden = true;
+      try {
+        const r = await api('POST', `/api/projects/${slug}/source/draft`, {draft: draft.revision});
+        if (!life.alive || !note.isConnected) return;
+        from = ref;
+        await renderMatch(r.draft, img);
+        p = r;
+      } catch (e) {
+        if (!life.alive || !note.isConnected) return;
+        note.innerHTML = `削除されるPDFを確かめ直せなかったため、確定できません：${esc(e.message)} <button id="recheck">もう一度確かめる</button> 続けてうまくいかないときは「資料を選び直す」を押してください。`;
+        note.hidden = false;
+        $('#recheck').onclick = review;
+      }
+    };
     $('#ok').onclick = async () => {
       $('#ok').disabled = true;
       try {
-        if (draft) await api('POST', `/api/projects/${slug}/mapping`, {source: draft.revision, offset: img - ref, clear_anchors: true});
+        if (draft) await api('POST', `/api/projects/${slug}/mapping`, {source: draft.revision, over: draft.over, offset: img - ref, clear_anchors: true});
         else if (img !== initialImg) await api('POST', `/api/projects/${slug}/mapping`, {offset: img - ref, clear_anchors: true});
         location.hash = `#/p/${slug}/${ref}`;
       } catch (e) {
         if (!life.alive) return;
         toast(e.message, true);
-        if (draft && e.status === 409) { // 別のタブで資料が変わった：いま消えることになる PDF を示し直してから、もう一度確定してもらう
-          try {
-            const r = await api('POST', `/api/projects/${slug}/source/draft`, {draft: draft.revision});
-            p = r;
-            if (life.alive) { from = ref; await renderMatch(r.draft, img); }
-            return;
-          } catch {}
-        }
-        if (life.alive && $('#ok')) $('#ok').disabled = false;
+        if (draft && e.status === 409) await review(); else $('#ok').disabled = false;
       }
     };
     show();

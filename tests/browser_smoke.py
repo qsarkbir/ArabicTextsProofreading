@@ -161,8 +161,15 @@ def main():
             changed = json.loads(fixture.read_text(encoding='utf-8'))
             changed['source']['revision'] = 'changed-in-another-tab'
             fixture.write_text(json.dumps(changed), encoding='utf-8')
+            page.route('**/source/draft', lambda r: r.abort())  # the list of deleted PDFs cannot be shown again: no confirming
             page.get_by_role('button', name='この資料と対応で確定する').click()
             expect(page.locator('#toast')).to_contain_text('現在の資料が変更されました')
+            expect(page.locator('#stale')).to_contain_text('確定できません')
+            expect(page.locator('#ok')).to_be_disabled()
+            page.unroute('**/source/draft')
+            page.get_by_role('button', name='もう一度確かめる').click()
+            expect(page.locator('#stale')).to_be_hidden()
+            expect(page.locator('#ok')).to_be_enabled()
             expect(page.locator('#replaces')).to_be_visible()
             page.get_by_role('button', name='この資料と対応で確定する').click()
             expect(page.locator('#imgview canvas')).to_be_visible(timeout=60000)
