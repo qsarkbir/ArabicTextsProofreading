@@ -99,6 +99,12 @@ def main():
             editor.fill('alpha beta extra')
             expect(page.locator('#diff .nodiff')).to_contain_text('AIの読みと本文は一致しています')
             expect(page.locator('#ocrmsg')).to_contain_text('食い違いなし')
+            editor.fill('# ،')  # only a comma left: not blank, so the reading is offered as an insertion
+            expect(page.locator('#ocrmsg')).to_contain_text('食い違い 1 か所')
+            expect(page.locator('#fillb')).to_have_count(0)
+            page.locator('#diff .chip.ins').click()
+            expect(editor).to_have_value('# ، alpha beta extra')
+            print('PASS a page with only punctuation still takes the reading', flush=True)
             editor.fill('# \n')
             fill = page.get_by_role('button', name='AIの読みを本文に取り込む')
             expect(page.locator('#ocrmsg')).to_contain_text('本文は空です')

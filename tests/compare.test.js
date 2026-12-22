@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {textTokens, ocrTokens, diffBlocks, readingPatch, normWord, fillFromReading} = require('../proofreader/static/compare.js');
+const {textTokens, isBlankPage, ocrTokens, diffBlocks, readingPatch, normWord, fillFromReading} = require('../proofreader/static/compare.js');
 const options = {ortho:true, punct:true, space:true};
 function changes(text, reading, truncated = false) {
   const A = textTokens(text, options), B = ocrTokens(reading, options);
@@ -75,6 +75,41 @@ test('a reading is never poured into a page that has words, nor one that would s
   assert.equal(fillFromReading('# \n', '@HEADER 12'), null);
   assert.equal(fillFromReading('# \n', 'alpha PageV01P002 beta'), null);
 });
+test('a reading never adds a page marker, whether inserted, replacing a word or filling a page', () => {
+  assert.deepEqual(changes('# alpha', 'alpha PageV01P002'), [null]);
+  assert.deepEqual(changes('# alpha beta', 'PageV01P002 alpha beta'), [null]);
+  assert.deepEqual(changes('# alpha beta', 'alpha PageV٠١P٠٠٢'), [null]);
+  assert.deepEqual(changes('# alpha', 'alpha xPageV01P002.'), [null]);
+  assert.deepEqual(changes('alpha PageV01P001', 'alpha beta'), ['alpha PageV01P001 beta']); // a marker the user typed does not block other words
+});
+
+test('words added at the end respect an empty ~~ line and an EDITOR line', () => {
+  assert.deepEqual(changes('# alpha\n~~', 'alpha beta'), ['# alpha\n~~beta']);
+  assert.deepEqual(changes('# alpha\n~~ \n\n', 'alpha beta'), ['# alpha\n~~beta \n\n']);
+  assert.deepEqual(changes('# alpha ~~\n', 'alpha beta'), ['# alpha ~~ beta\n']);
+  assert.deepEqual(changes('# alpha\n#\n', 'alpha beta'), ['# alpha\n# beta\n']);
+  assert.deepEqual(changes('# alpha\n### |EDITOR|', 'alpha beta'), ['# alpha\n### |EDITOR|\nbeta']);
+  assert.deepEqual(changes('# alpha\n### |EDITOR| ', 'alpha beta'), ['# alpha\n### |EDITOR| \nbeta']);
+  assert.deepEqual(changes('# alpha\n### |EDITOR|\n\n', 'alpha beta'), ['# alpha\n### |EDITOR|\nbeta\n']);
+});
+
+test('an indented @HEADER line is still the running header', () => {
+  for (const head of ['  @HEADER 123', '\t@HEADER 123', '@HEADER: 123', '@HEADER١٢٣', '@HEADER']) {
+    assert.equal(fillFromReading('# \n', `${head}\nalpha`), '# alpha\n', head);
+    assert.deepEqual(ocrTokens(`${head}\nalpha`).map(t => t.w), ['alpha'], head);
+  }
+  assert.deepEqual(ocrTokens('  @HEADER 123\nalpha', {header: true}).map(t => t.w), ['123', 'alpha']);
+});
+
+test('whether a page is blank does not depend on the comparison settings', () => {
+  for (const text of ['', '# \n', '~~\n\n', '### |EDITOR|\n']) assert.equal(isBlankPage(text), true, text);
+  for (const text of ['# ،', '# ء', '# alpha']) {
+    assert.equal(isBlankPage(text), false, text);
+    assert.equal(fillFromReading(text, 'beta', {ortho: true, punct: true}), null, text);
+  }
+  assert.deepEqual(changes('# ،', 'alpha beta'), ['# ، alpha beta']);
+});
+
 test('page search follows the cases shared with Python', () => {
   const {searchMatcher} = require('../proofreader/static/compare.js');
   for (const c of require('./fixtures/search/cases.json')) {

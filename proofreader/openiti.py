@@ -93,11 +93,11 @@ def fold(text):
 
 def matcher(query, exact=False):
     """Whether a text contains query. A query with nothing left after folding (a lone hamza or vowel sign) is searched as written."""
-    query = query.casefold().strip()
+    query = query.lower().strip()  # lower, not casefold: the same as toLowerCase in compare.js
     folded = "" if exact else fold(query).strip()
     if folded:
-        return lambda text: folded in fold(text.casefold())
-    return lambda text: query in text.casefold()
+        return lambda text: folded in fold(text.lower())
+    return lambda text: query in text.lower()
 
 
 def header_meta(text, field):

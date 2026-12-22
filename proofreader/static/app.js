@@ -1003,12 +1003,12 @@ async function proofView(slug, idx, life) {
       return;
     }
     const text = ed.value;
-    if (!A.length) { // 空のページ：語ごとの提案ではなく、読みの全文を改行を保って取り込む
+    if (isBlankPage(text)) { // 空のページ：語ごとの提案ではなく、読みの全文を改行を保って取り込む
       const filled = fillFromReading(text, ocr.text, prefs), unread = ((filled || '').match(/\[[?؟]\]/g) || []).length;
       const left = [!prefs.header && '柱・ページ番号', !prefs.foot && '脚注'].filter(Boolean);
       $('#ocrmsg .badge').textContent = '本文は空です';
       box.innerHTML = `<div class="fill"><button type="button" class="primary" id="fillb"${filled === null ? ' disabled' : ''}>AIの読みを本文に取り込む</button>
-        <p>刊本の改行を保ち、段落の始まりに #、続きの行に ~~ を付けて入れます。${left.length ? `${left.join('と')}は入れません（「比較の設定」で変えられます）。` : ''}${unread ? `読めなかった語が ${unread} か所あり、[?] のまま入ります。` : ''}${ocr.truncated ? '読み取りが途中で切れているため、続きは入りません。' : ''}取り込んだ後は、必ず画像と照らして確認してください。</p></div>`;
+        <p>刊本の改行を保ち、段落の始まりに #、続きの行に ~~ を付けて入れます。${left.length ? `${left.join('と')}は入れません（「比較の設定」で変えられます）。` : ''}${unread ? `読めなかった語が ${unread} か所あり、[?] のまま入ります。` : ''}${ocr.truncated ? '読み取りが途中で切れているため、続きは入りません。' : ''}取り込んだ後は、必ず画像と照らして確認してください。</p>${filled === null ? '<p class="err">AIの読みにページ区切り記号（PageV..P..）が含まれているため、取り込めません。読み直すか、下の「読み取り結果の全文」を見て手動で入力してください。</p>' : ''}</div>`;
       $('#fillb').onclick = () => {
         if (ed.value !== text) { renderDiff(); return; }
         ed.value = filled; textChanged(); renderDiff(); ed.focus(); ed.setSelectionRange(0, 0); ed.scrollTop = 0;
