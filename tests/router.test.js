@@ -11,6 +11,7 @@ globalThis.TEI = require('../proofreader/static/local/tei.js');
 globalThis.Draft = require('../proofreader/static/local/draft.js');
 globalThis.Sources = require('../proofreader/static/local/sources.js');
 globalThis.OCR = require('../proofreader/static/local/ocr.js');
+globalThis.searchMatcher = require('../proofreader/static/compare.js').searchMatcher;
 const memory = () => {
   const projects = new Map(), originals = new Map(), records = new Map(), texts = new Map(), settings = new Map(), files = new Map(), ocr = new Map();
   const make = (base, p, text) => {
@@ -130,6 +131,10 @@ test('search, notes csv and text export', async () => {
   assert.deepEqual(await names('filter=todo'), [0]);
   assert.deepEqual(await names('filter=edited'), [1]);
   assert.deepEqual(await names('q=check&filter=noted'), [1]);
+  await router.handle('PUT', `/api/projects/${slug}/pages/1`, {note: 'قِراءة', revision: 1});
+  assert.deepEqual(await names(`q=${encodeURIComponent('قراءه')}`), [1]);
+  assert.deepEqual(await names(`q=${encodeURIComponent('قراءه')}&exact=1`), []);
+  await router.handle('PUT', `/api/projects/${slug}/pages/1`, {note: 'check', revision: 2});
   const dl = async fmt => router.handle('GET', `/api/projects/${slug}/export?fmt=${fmt}`);
   const text = await dl('text');
   assert.equal(text.filename, 'a b.corrected');

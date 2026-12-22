@@ -36,7 +36,7 @@ if (!browserMode) {
 }
 
 const prefs = (() => {
-  const def = {vowels: false, ortho: true, punct: true, space: true, header: false, foot: false, autoOcr: false, ocrProvider: 'anthropic', openaiModel: '', ocrModel: 'claude-opus-5-5', zoom: 100, fit: 'width', editorH: null};
+  const def = {vowels: false, ortho: true, punct: true, space: true, header: false, foot: false, autoOcr: false, ocrProvider: 'anthropic', openaiModel: '', ocrModel: 'claude-opus-5-5', findExact: false, zoom: 100, fit: 'width', editorH: null};
   let v = def;
   try { v = Object.assign({}, def, JSON.parse(localStorage.getItem('proof-prefs') || '{}')); } catch (e) {}
   return new Proxy(v, {set(o, k, val) { o[k] = val; try { localStorage.setItem('proof-prefs', JSON.stringify(o)); } catch (e) {} return true; }});
@@ -648,7 +648,9 @@ async function proofView(slug, idx, life) {
   view.innerHTML = `<dialog id="finder" aria-labelledby="findtitle"><h2 id="findtitle">ページを探す</h2>
     <form id="findform"><label>本文・注記 <input type="search" id="findq"></label>
     <label>対象 <select id="findfilter"><option value="all">すべて</option><option value="todo">未確認</option><option value="edited">修正あり</option><option value="noted">注記あり</option></select></label>
+    <label><input type="checkbox" id="findexact"> 母音記号・ハムザなどの違いも区別する</label>
     <button type="submit">検索</button><button type="button" id="findclose">閉じる</button></form>
+    <p class="small muted">区別しないときは、母音記号・タトウィールを無視し、ハムザの有無や ة と ه、ى と ي を同じ字とみなして探します。</p>
     <div id="findresults" aria-live="polite"></div></dialog><div class="proof">
     <section class="imgpane">
       <div class="toolbar" id="imgtools"${p.source ? '' : ' hidden style="display:none"'}>
@@ -783,13 +785,15 @@ async function proofView(slug, idx, life) {
     box.textContent = '検索中…';
     try {
       await flush();
-      const results = await api('GET', `/api/projects/${slug}/search?q=${encodeURIComponent(q)}&filter=${filter}`);
+      const results = await api('GET', `/api/projects/${slug}/search?q=${encodeURIComponent(q)}&filter=${filter}${prefs.findExact ? '&exact=1' : ''}`);
       if (!life.alive || version !== searchVersion) return;
       box.innerHTML = `<p>${results.length}ページ</p>` + results.map(r => `<button type="button" data-i="${r.i}">${esc(r.marker)}${r.note ? ' — ' + esc(r.note) : ''}</button>`).join('');
     } catch (e) { if (life.alive) box.textContent = e.message; }
   };
   $('#findb').onclick = () => { finder.showModal(); findPages(); };
   $('#findform').onsubmit = findPages;
+  $('#findexact').checked = prefs.findExact;
+  $('#findexact').onchange = e => { prefs.findExact = e.target.checked; findPages(); };
   $('#findclose').onclick = () => finder.close();
   $('#findresults').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { finder.close(); go(+b.dataset.i); } };
   $('#prev').onclick = () => go(idx - 1);

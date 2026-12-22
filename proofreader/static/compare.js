@@ -8,6 +8,12 @@ function normWord(w, options = {}) {
   if (options.punct) s = s.replace(/[^\p{L}\p{M}\p{N}\[\]?]/gu, '');
   return s;
 }
+// Page search (openiti.matcher in Python): vowel signs, tatweel and the letter forms of ORTHO are ignored unless exact.
+// A query with nothing left after that (a lone hamza or vowel sign) is searched as written
+function searchMatcher(query, exact = false) {
+  const fold = s => normWord(s, {ortho: true}), q = query.toLowerCase().trim(), folded = exact ? '' : fold(q).trim();
+  return folded ? text => fold(text.toLowerCase()).includes(folded) : text => text.toLowerCase().includes(q);
+}
 // words of the page text with their offsets; OpenITI markup is skipped so only the text is compared
 function textTokens(text, options = {}) {
   const out = [];
@@ -159,5 +165,5 @@ function fillFromReading(text, reading, options = {}) {
 
 if (typeof module !== 'undefined') {
   var {insertWords} = require('./core.js');
-  module.exports = {normWord, textTokens, ocrTokens, diffBlocks, insertionPoint, readingPatch, fillFromReading};
+  module.exports = {normWord, searchMatcher, textTokens, ocrTokens, diffBlocks, insertionPoint, readingPatch, fillFromReading};
 }
