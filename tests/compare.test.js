@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {textTokens, ocrTokens, diffBlocks, readingPatch, normWord} = require('../proofreader/static/compare.js');
+const {textTokens, ocrTokens, diffBlocks, readingPatch, normWord, fillFromReading} = require('../proofreader/static/compare.js');
 const options = {ortho:true, punct:true, space:true};
 function changes(text, reading, truncated = false) {
   const A = textTokens(text, options), B = ocrTokens(reading, options);
@@ -58,4 +58,20 @@ test('an inserted word keeps line markup attached and stays before the blank lin
 test('a word the AI could not read never replaces or enters the text', () => {
   assert.deepEqual(changes('alpha beta gamma', 'alpha [?] gamma'), [null]);
   assert.deepEqual(changes('alpha gamma', 'alpha [?] gamma'), [null]);
+});
+test('an empty page takes the whole reading with its line breaks', () => {
+  const reading = '@HEADER 12\nalpha beta\ngamma [?]\n\ndelta\n@FOOTNOTES\n(1) note';
+  const body = '# alpha beta\n~~gamma [?]\n# delta';
+  assert.equal(fillFromReading('\n\n# \n', reading), `\n\n${body}\n`); // a page made from a PDF
+  assert.equal(fillFromReading('', reading), `${body}\n`);
+  assert.equal(fillFromReading('\n\n', reading), `\n\n${body}\n`);
+  assert.equal(fillFromReading('\n### |EDITOR|\n\n', reading), `\n### |EDITOR|\n${body}\n\n`);
+  assert.equal(fillFromReading('# ', reading, {header:true, foot:true}), '# 12\n~~alpha beta\n~~gamma [?]\n# delta\n~~(1) note\n');
+  const text = fillFromReading('# \n', reading);
+  assert.deepEqual(diffBlocks(textTokens(text, options), ocrTokens(reading, options), options), []);
+});
+test('a reading is never poured into a page that has words, nor one that would split the page', () => {
+  assert.equal(fillFromReading('# alpha\n', 'beta'), null);
+  assert.equal(fillFromReading('# \n', '@HEADER 12'), null);
+  assert.equal(fillFromReading('# \n', 'alpha PageV01P002 beta'), null);
 });

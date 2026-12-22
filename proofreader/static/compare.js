@@ -25,12 +25,15 @@ function textTokens(text, options = {}) {
   }
   return out;
 }
-function ocrTokens(ocrText, options = {}) {
+// the lines of a reading that belong to the text: the running header and the footnotes only when the settings include them
+function ocrLines(ocrText, options = {}) {
   let lines = ocrText.split('\n');
   const fi = lines.findIndex(l => l.trim() === '@FOOTNOTES');
   if (fi >= 0) lines = options.foot ? lines.slice(0, fi).concat(lines.slice(fi + 1)) : lines.slice(0, fi);
-  lines = lines.flatMap(l => l.startsWith('@HEADER') ? (options.header ? [l.slice(7)] : []) : [l]);
-  return lines.join('\n').split(/\s+/).filter(Boolean).map(w => ({w, n: normWord(w, options)})).filter(t => t.n);
+  return lines.flatMap(l => l.startsWith('@HEADER') ? (options.header ? [l.slice(7)] : []) : [l]);
+}
+function ocrTokens(ocrText, options = {}) {
+  return ocrLines(ocrText, options).join('\n').split(/\s+/).filter(Boolean).map(w => ({w, n: normWord(w, options)})).filter(t => t.n);
 }
 // edit distance of two normalized words, 0 (same) .. 1 (nothing in common)
 function wordDistance(x, y) {
@@ -132,7 +135,29 @@ function readingPatch(text, A, B, block, truncated = false) {
   return text.slice(0, from) + alt + text.slice(end);
 }
 
+// A page without any words takes the whole reading, one printed line per line: "# " starts a paragraph (the first line and
+// after a blank line), "~~" continues it. Returns null when the page has words or the reading has nothing usable.
+function fillFromReading(text, reading, options = {}) {
+  if (textTokens(text).length) return null;
+  const out = [];
+  let start = true;
+  for (const line of ocrLines(reading, options).map(l => l.trim())) {
+    if (!line) { start = true; continue; }
+    out.push((start ? '# ' : '~~') + line);
+    start = false;
+  }
+  const body = out.join('\n');
+  if (!body || /PageV\p{Nd}+P\p{Nd}+/u.test(body)) return null; // a page marker would split the page
+  const end = text.trimEnd().length, from = text.lastIndexOf('\n', end - 1) + 1;
+  if (/^(#|~~)$/.test(text.slice(from, end).trim())) { // the empty paragraph of a new page is filled in place
+    const rest = text.slice(end).replace(/^[ \t]+/, '');
+    return text.slice(0, from) + body + (rest || '\n');
+  }
+  const head = end ? text.slice(0, end) + '\n' : '', rest = text.slice(end);
+  return head + (end ? '' : rest.slice(0, rest.lastIndexOf('\n') + 1)) + body + '\n' + (end ? rest.replace(/^[ \t]*\r?\n/, '') : '');
+}
+
 if (typeof module !== 'undefined') {
   var {insertWords} = require('./core.js');
-  module.exports = {normWord, textTokens, ocrTokens, diffBlocks, insertionPoint, readingPatch};
+  module.exports = {normWord, textTokens, ocrTokens, diffBlocks, insertionPoint, readingPatch, fillFromReading};
 }
