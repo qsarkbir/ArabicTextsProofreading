@@ -206,7 +206,14 @@
    "file": "<file>",
    "title": "New file.pdf",
    "count": 3,
-   "revision": "<revision>"
+   "revision": "<revision>",
+   "replaces": [
+    {
+     "name": "fixture.pdf",
+     "size": 12
+    }
+   ],
+   "over": "<over>"
   },
   "offset": 0,
   "anchors": [
@@ -292,7 +299,14 @@
    "file": "<file>",
    "title": "Replaced.pdf",
    "count": 2,
-   "revision": "<revision>"
+   "revision": "<revision>",
+   "replaces": [
+    {
+     "name": "<file>",
+     "size": 6
+    }
+   ],
+   "over": "<over>"
   },
   "offset": 1,
   "anchors": [],
@@ -310,7 +324,14 @@
    "file": "<file>",
    "title": "Latest.pdf",
    "count": 4,
-   "revision": "<revision>"
+   "revision": "<revision>",
+   "replaces": [
+    {
+     "name": "<file>",
+     "size": 6
+    }
+   ],
+   "over": "<over>"
   },
   "offset": 1,
   "anchors": [],

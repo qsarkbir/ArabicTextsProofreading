@@ -14,6 +14,9 @@ function searchMatcher(query, exact = false) {
   const fold = s => normWord(s, {ortho: true}), q = query.toLowerCase().trim(), folded = exact ? '' : fold(q).trim();
   return folded ? text => fold(text.toLowerCase()).includes(folded) : text => text.toLowerCase().includes(q);
 }
+// openiti.split cuts the text at every page marker, so a reading must never add one
+const PAGE_MARK = /PageV\p{Nd}+P\p{Nd}+/gu;
+const addsPageMark = (before, after) => (after.match(PAGE_MARK) || []).length > (before.match(PAGE_MARK) || []).length;
 // words of the page text with their offsets; OpenITI markup is skipped so only the text is compared
 function textTokens(text, options = {}) {
   const out = [];
@@ -31,12 +34,17 @@ function textTokens(text, options = {}) {
   }
   return out;
 }
+// a page without words; the comparison settings do not matter, so that a leftover comma or hamza is never overlooked
+const isBlankPage = text => !textTokens(text).length;
 // the lines of a reading that belong to the text: the running header and the footnotes only when the settings include them
 function ocrLines(ocrText, options = {}) {
   let lines = ocrText.split('\n');
   const fi = lines.findIndex(l => l.trim() === '@FOOTNOTES');
   if (fi >= 0) lines = options.foot ? lines.slice(0, fi).concat(lines.slice(fi + 1)) : lines.slice(0, fi);
-  return lines.flatMap(l => l.startsWith('@HEADER') ? (options.header ? [l.slice(7)] : []) : [l]);
+  return lines.flatMap(l => {
+    const head = l.match(/^\s*@HEADER(?![A-Za-z])/);
+    return !head ? [l] : options.header ? [l.slice(head[0].length)] : [];
+  });
 }
 function ocrTokens(ocrText, options = {}) {
   return ocrLines(ocrText, options).join('\n').split(/\s+/).filter(Boolean).map(w => ({w, n: normWord(w, options)})).filter(t => t.n);
@@ -110,11 +118,15 @@ function diffBlocks(A, B, options = {}) {
 }
 
 // Where the words missing before token i go: right before that word (after markup stuck to it), or at the end of the last
-// written line, so that the blank lines before the page marker stay behind the text
+// written line, so that the blank lines before the page marker stay behind the text. An EDITOR line takes no text: the words
+// go on the line after it. An empty ~~ line is filled right after its ~~
 function insertionPoint(text, A, i) {
   if (i < A.length) return A[i].start;
   const end = text.trimEnd().length;
-  if (!end || text.slice(text.lastIndexOf('\n', end - 1) + 1, end).startsWith('### |EDITOR|')) return text.length;
+  if (!end) return text.length;
+  const last = text.slice(text.lastIndexOf('\n', end - 1) + 1, end);
+  if (last.startsWith('### |EDITOR|')) return text.indexOf('\n', end) + 1 || text.length;
+  if (/^(?:~~)+$/.test(last)) return end;
   return end + text.slice(end).match(/^[ \t]*/)[0].length;
 }
 
@@ -125,9 +137,12 @@ function readingPatch(text, A, B, block, truncated = false) {
   if (truncated && a2 > a1) return null;
   if (/\[[?؟]\]/.test(alt)) return null; // [?] marks a word the AI could not read
   if (a1 === a2) {
-    const at = insertionPoint(text, A, a1);
-    if (a1 < A.length) return text.slice(0, at) + alt + ' ' + text.slice(at);
-    return insertWords(text, at, alt);
+    const at = insertionPoint(text, A, a1), left = text.slice(0, at), line = left.slice(left.lastIndexOf('\n') + 1);
+    const out = a1 < A.length ? left + alt + ' ' + text.slice(at)
+      : line.startsWith('### |EDITOR|') ? insertWords(left + '\n' + text.slice(at), at + 1, alt)
+      : /^(?:~~)+$/.test(line) ? left + alt + text.slice(at)
+      : insertWords(text, at, alt);
+    return addsPageMark(text, out) ? null : out;
   }
   const start = A[a1].start;
   let end = A[a2 - 1].end;
@@ -138,13 +153,14 @@ function readingPatch(text, A, B, block, truncated = false) {
   }
   let from = start;
   if (!alt) { if (text[end] === ' ') end++; else if (text[start - 1] === ' ') from--; }
-  return text.slice(0, from) + alt + text.slice(end);
+  const out = text.slice(0, from) + alt + text.slice(end);
+  return addsPageMark(text, out) ? null : out;
 }
 
 // A page without any words takes the whole reading, one printed line per line: "# " starts a paragraph (the first line and
 // after a blank line), "~~" continues it. Returns null when the page has words or the reading has nothing usable.
 function fillFromReading(text, reading, options = {}) {
-  if (textTokens(text).length) return null;
+  if (!isBlankPage(text)) return null;
   const out = [];
   let start = true;
   for (const line of ocrLines(reading, options).map(l => l.trim())) {
@@ -153,7 +169,7 @@ function fillFromReading(text, reading, options = {}) {
     start = false;
   }
   const body = out.join('\n');
-  if (!body || /PageV\p{Nd}+P\p{Nd}+/u.test(body)) return null; // a page marker would split the page
+  if (!body || addsPageMark('', body)) return null;
   const end = text.trimEnd().length, from = text.lastIndexOf('\n', end - 1) + 1;
   if (/^(#|~~)$/.test(text.slice(from, end).trim())) { // the empty paragraph of a new page is filled in place
     const rest = text.slice(end).replace(/^[ \t]+/, '');
@@ -165,5 +181,5 @@ function fillFromReading(text, reading, options = {}) {
 
 if (typeof module !== 'undefined') {
   var {insertWords} = require('./core.js');
-  module.exports = {normWord, searchMatcher, textTokens, ocrTokens, diffBlocks, insertionPoint, readingPatch, fillFromReading};
+  module.exports = {normWord, searchMatcher, textTokens, isBlankPage, ocrTokens, diffBlocks, insertionPoint, readingPatch, fillFromReading};
 }

@@ -17,5 +17,12 @@
  {"text": "كتاب", "q": "", "loose": true, "exact": true},
  {"text": "كتاب", "q": " كتاب ", "loose": true, "exact": true},
  {"text": "آية", "q": "اية", "loose": true, "exact": false},
- {"text": "ٱلله", "q": "الله", "loose": true, "exact": false}
+ {"text": "ٱلله", "q": "الله", "loose": true, "exact": false},
+ {"text": "Straße", "q": "STRASSE", "loose": false, "exact": false},
+ {"text": "Straße", "q": "STRAßE", "loose": true, "exact": true},
+ {"text": "École", "q": "éCOLE", "loose": true, "exact": true},
+ {"text": "Ṣaḥīḥ al-Bukhārī", "q": "ṢAḤĪḤ", "loose": true, "exact": true},
+ {"text": "ΟΔΟΣ", "q": "οδος", "loose": true, "exact": true},
+ {"text": "οδοσ", "q": "ΟΔΟΣ", "loose": false, "exact": false},
+ {"text": "İstanbul", "q": "istanbul", "loose": false, "exact": false}
 ]

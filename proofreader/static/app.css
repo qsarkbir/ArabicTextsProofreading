@@ -106,6 +106,8 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px;
 .toast.err{background:var(--bad-ink);color:#fff}
 dialog{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(720px,95vw);max-height:85vh}
 dialog::backdrop{background:#0006}
+.unused-list{max-height:40vh;overflow:auto;margin:10px 0}
+.unused-list>div{display:flex;gap:10px;justify-content:space-between;padding:4px 0}
 dialog form{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #findresults{display:flex;flex-direction:column;gap:6px;margin-top:12px;max-height:55vh;overflow:auto}
 #findresults button{text-align:start;white-space:normal}

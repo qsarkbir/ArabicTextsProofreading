@@ -30,10 +30,12 @@ def norm(value, volatile):
                 v = "<pdf>"
             elif k == "url" and isinstance(v, str):
                 v = "<url>"  # /api/projects/<slug>/scan/<idx> here, the direct IIIF image URL in the browser version
-            elif k == "file" and isinstance(v, str) and re.fullmatch(r"source-[0-9a-f]{32}\.pdf", v):
+            elif k in ("file", "name") and isinstance(v, str) and re.fullmatch(r"upload-[0-9a-f]{32}\.pdf", v):
                 v = "<file>"
             elif k == "revision" and isinstance(v, str) and HEX.match(v):
                 v = "<revision>"
+            elif k == "over":
+                v = "<over>"
             elif k == "key" and volatile:
                 v = "<key>"
             else:
@@ -59,7 +61,7 @@ def compute(ops=ops, source=None):
             store.file_path(slug, source["file"]).write_bytes(b"%PDF-fixture")
         p["source"] = source
         store.save_project(slug, p)
-        revisions = []
+        revisions, overs = [], []
         try:
             for step in ops["steps"]:
                 volatile = step.get("volatile", False)
@@ -69,13 +71,15 @@ def compute(ops=ops, source=None):
                     elif step["op"] == "stage":
                         r = server.set_pdf(Request(data=b"%PDF-x", headers={"X-Page-Count": str(step["count"]), "X-Filename": urllib.parse.quote(step["title"])}), slug)
                         revisions.append(r["draft"]["revision"])
+                        overs.append(r["draft"]["over"])
                         got = {"draft": r["draft"], "offset": r["offset"], "anchors": r["anchors"], "source": r["source"]}
                     elif step["op"] == "mapping":
                         body = dict(step["body"])
                         if "source" in body:
                             body["source"] = {"$draft": -1, "$previous": -2}.get(body["source"], body["source"])
                             if isinstance(body["source"], int):
-                                body["source"] = revisions[body["source"]] if len(revisions) >= -body["source"] else ""
+                                k, known = body["source"], len(revisions) >= -body["source"]
+                                body["source"], body["over"] = (revisions[k], overs[k]) if known else ("", "")
                         r = server.set_mapping(Request(body), slug)
                         got = {k: r[k] for k in ("slug", "offset", "anchors", "source", "draft")}
                     elif step["op"] == "image":

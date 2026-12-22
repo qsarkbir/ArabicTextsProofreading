@@ -22,7 +22,7 @@ from pathlib import Path
 from . import openiti
 
 ROOT = Path(os.environ.get("PROOF_DATA", Path(__file__).resolve().parent.parent / "projects"))
-_lock = threading.Lock()
+_lock = threading.RLock()  # re-entrant: update_project runs its change under the lock
 _cache = {}
 
 
@@ -148,6 +148,15 @@ def save_project(slug, project):
         _write_json(_dir(slug) / "project.json", project)
 
 
+def update_project(slug, change):
+    """Read project.json, apply change(project) and write it in one step, so that no request writes back an older setup. Nothing is written if change raises."""
+    with _lock:
+        project = load(slug)
+        change(project)
+        _write_json(_dir(slug) / "project.json", project)
+        return project
+
+
 def parts(slug):
     """Split original text, cached per slug since it never changes."""
     if slug not in _cache:
@@ -263,6 +272,64 @@ def file_path(slug, name):
     return _dir(slug) / "files" / name
 
 
+APP_PDF = re.compile(r"(source|(source|upload)-[0-9a-f]{32}|ia-[A-Za-z0-9._-]+)\.pdf(\.[0-9a-f]{32}\.tmp)?")  # names this app gives; anything else in files/ is left alone
+UPLOAD = re.compile(r"upload-[0-9a-f]{32}\.pdf")  # chosen in setup; one that no source uses was never confirmed
+
+
+def ia_pdf_name(src):
+    return f"ia-{re.sub(r'[^A-Za-z0-9._-]', '_', str(src.get('revision') or src['id']))}.pdf"
+
+
+def source_files(src):
+    """Names in files/ that belong to a source, including an IA PDF that is saved but detached."""
+    if not src:
+        return set()
+    return {n for n in ((src.get("pdf_file"), ia_pdf_name(src)) if src["type"] == "ia" else (src.get("file"),)) if n}
+
+
+def remove_files(slug, names):
+    """Delete files that the saved source does not use. Returns the names that could not be deleted (open on Windows)."""
+    failed = []
+    with _lock:
+        d = _dir(slug)
+        used = source_files(json.loads((d / "project.json").read_text(encoding="utf-8")).get("source"))
+        for name in sorted(set(names) - used):
+            path = file_path(slug, name)
+            for wait in (0.05, 0.1, 0.2, None):
+                try:
+                    if path.is_file():
+                        path.unlink(missing_ok=True)
+                    break
+                except OSError:
+                    if wait is None:
+                        logging.getLogger(__name__).warning("could not remove %s", path)
+                        failed.append(name)
+                    else:
+                        time.sleep(wait)
+    return failed
+
+
+def sweep_uploads(slug, keep=()):
+    """Remove PDFs that were chosen in setup but never confirmed."""
+    return remove_files(slug, {p.name for p in (_dir(slug) / "files").glob("*") if UPLOAD.fullmatch(p.name)} - set(keep))
+
+
+def unused_pdfs(slug, keep=()):
+    """PDFs made by this app that neither the source nor `keep` uses: [{name, size, time}]. `keep` also covers their partial downloads."""
+    used = source_files(load(slug).get("source"))
+    out = []
+    for p in sorted((_dir(slug) / "files").glob("*")):
+        if not APP_PDF.fullmatch(p.name) or p.name in used or any(p.name == k or p.name.startswith(f"{k}.") for k in keep):
+            continue
+        try:
+            if p.is_file():
+                st = p.stat()
+                out.append({"name": p.name, "size": st.st_size, "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime))})
+        except OSError:
+            continue
+    return out
+
+
 def scan_path(slug, name):
     if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
         raise KeyError(name)
@@ -302,6 +369,15 @@ def sweep_trash():
     if ROOT.is_dir():
         for d in ROOT.glob(f"{TRASH}*"):
             shutil.rmtree(d, ignore_errors=True)
+
+
+def sweep_all_uploads():
+    """At startup nothing is waiting for confirmation, so every unconfirmed upload can go."""
+    for d in ROOT.iterdir() if ROOT.is_dir() else []:
+        try:
+            sweep_uploads(d.name)
+        except (KeyError, OSError, ValueError, TypeError, AttributeError):  # not a project, or an unreadable one: leave it alone
+            continue
 
 
 def list_projects():

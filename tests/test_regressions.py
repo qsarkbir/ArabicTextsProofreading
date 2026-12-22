@@ -148,7 +148,7 @@ class RegressionTests(unittest.TestCase):
 
     def choose_pdf(self, slug):
         draft = server.set_pdf(Request(data=b'%PDF-test', headers={'X-Page-Count': '2'}), slug)['draft']
-        server.set_mapping(Request({'source': draft['revision'], 'offset': 0}), slug)
+        server.set_mapping(Request({'source': draft['revision'], 'over': draft['over'], 'offset': 0}), slug)
         return draft
 
     def test_pdf_replacements_have_distinct_urls(self):
@@ -171,18 +171,18 @@ class RegressionTests(unittest.TestCase):
         preview = server.preview_image(Request(query={'index': ['4'], 'draft': [draft['revision']]}), p['slug'])
         self.assertIn(draft['file'], preview['pdf'])
         self.assertFalse(preview['missing'])
-        server.set_mapping(Request({'source': draft['revision'], 'offset': 1, 'clear_anchors': True}), p['slug'])
+        server.set_mapping(Request({'source': draft['revision'], 'over': draft['over'], 'offset': 1, 'clear_anchors': True}), p['slug'])
         after = store.load(p['slug'])
         self.assertEqual((after['source']['file'], after['offset'], after['anchors']), (draft['file'], 1, []))
         with self.assertRaises(server.ApiError):
-            server.set_mapping(Request({'source': draft['revision']}), p['slug'])
+            server.set_mapping(Request({'source': draft['revision'], 'over': draft['over']}), p['slug'])
 
     def test_stale_draft_is_rejected_without_changes(self):
         p = self.project()
         first = server.set_pdf(Request(data=b'%PDF-test', headers={'X-Page-Count': '2'}), p['slug'])['draft']
         server.set_pdf(Request(data=b'%PDF-test', headers={'X-Page-Count': '3'}), p['slug'])
         with self.assertRaises(server.ApiError):
-            server.set_mapping(Request({'source': first['revision'], 'offset': 4}), p['slug'])
+            server.set_mapping(Request({'source': first['revision'], 'over': first['over'], 'offset': 4}), p['slug'])
         self.assertEqual(store.load(p['slug'])['source']['type'], 'ia')
         self.assertEqual(store.load(p['slug'])['offset'], 0)
 
@@ -404,7 +404,7 @@ class RegressionTests(unittest.TestCase):
         with patch.object(server.sources, 'ia_pages', return_value=src):
             draft = server.set_ia(Request({'id': 'book'}), p['slug'])['draft']
         self.assertNotIn('pdf_file', draft)
-        server.set_mapping(Request({'source': draft['revision']}), p['slug'])
+        server.set_mapping(Request({'source': draft['revision'], 'over': draft['over']}), p['slug'])
         self.assertNotIn('pdf_file', store.load(p['slug'])['source'])
         self.assertIn('url', server.image_for(store.load(p['slug']), 0))
 

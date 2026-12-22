@@ -41,6 +41,7 @@ test('callbacks of an older connection do not reset a newer open', async () => {
 // ---- run()：コミット時のエラー（トランザクションの onerror / onabort）----
 const quota = () => Object.assign(new Error('quota'), {name: 'QuotaExceededError'});
 // 偽の IndexedDB：get は project を返し、トランザクションは fn の後に script した結果（complete / error / abort）で終わる
+globalThis.IDBKeyRange = {bound: (...range) => range};
 const fakeIdb = outcome => {
   const calls = {put: [], abort: 0};
   delete require.cache[require.resolve('../proofreader/static/local/store.js')];
@@ -51,6 +52,7 @@ const fakeIdb = outcome => {
         const tx = {error: null, abort() { calls.abort++; }};
         tx.objectStore = name => ({
           get: () => { const r = {}; setImmediate(() => { r.result = {slug: 's', source: {type: 'pdf', file: 'a.pdf', count: 1}}; r.onsuccess(); setImmediate(() => outcome(tx)); }); return r; },
+          getAllKeys: () => { const r = {result: []}; setImmediate(() => r.onsuccess()); return r; },
           put: v => { calls.put.push([name, v]); },
         });
         return tx;

@@ -235,12 +235,26 @@ const LocalRouter = (() => {
     return projectView(p.slug);
   });
 
+  // 資料を差し替えると消える PDF（server.py の replaced_pdfs）
+  const oldFiles = src => [src && (src.type === 'pdf' ? src.file : src.type === 'ia' ? src.pdf_file : null)].filter(Boolean);
+
+  const replacedState = (src, names) => JSON.stringify([src ? ['type', 'revision', 'id', 'file'].map(k => src[k] ?? null) : null, names]);
+
   // 選んだ資料を確定（mapping）まで脇に置く（server.py の stage）
   const stage = async (slug, src, blob) => {
     const old = DRAFTS.get(slug);
     if (old) forget(`draft:${slug}:${old.src.revision}`);
     DRAFTS.set(slug, {src, blob});
-    return {...(await projectView(slug)), draft: sourceView(src)};
+    return draftView(slug, DRAFTS.get(slug));
+  };
+  // 確定で消える PDF を付けて返す。over は画面に示した内容の印で、mapping が受け取って照合する（server.py の draft_view）
+  const draftView = async (slug, d) => {
+    const old = (await loadProject(slug)).source, replaces = [];
+    for (const name of oldFiles(old)) {
+      const file = await LocalStore.getFile(slug, name);
+      if (file) replaces.push({name, size: file.size});
+    }
+    return {...(await projectView(slug)), draft: {...sourceView(d.src), replaces, over: replacedState(old, replaces.map(f => f.name))}};
   };
 
   // ---------- Internet Archive（server.py の ia_search / set_ia / ia_pdf_*）：ブラウザから直接取得する（D-27） ----------
@@ -344,6 +358,12 @@ const LocalRouter = (() => {
     return d;
   };
 
+  route('POST', '/api/projects/(?<slug>[^/]+)/source/draft', async ({slug, body}) => {
+    const revision = object(body).draft;
+    await loadProject(slug);
+    return draftView(slug, draftFor(slug, revision));
+  });
+
   route('POST', '/api/projects/(?<slug>[^/]+)/mapping', async ({slug, body}) => {
     const b = object(body);
     await loadProject(slug);
@@ -356,11 +376,13 @@ const LocalRouter = (() => {
     }
     // 資料の切り替えは、PDF の保存とプロジェクトの更新を1つのトランザクションで行う（容量不足なら何も変わらない）
     let oldFile = null;
-    await LocalStore.updateProject(slug, p => {
+    await LocalStore.updateProject(slug, (p, stored) => {
       const files = {};
       oldFile = null;
       if (staged) {
-        const old = p.source && (p.source.type === 'pdf' ? p.source.file : p.source.type === 'ia' ? p.source.pdf_file : null); // 置き換える資料の PDF
+        const [old] = oldFiles(p.source); // 置き換える資料の PDF
+        if (b.over !== replacedState(p.source, oldFiles(p.source).filter(n => stored.includes(n)))) // 画面に示していない PDF は消さない（別のタブでの変更）
+          throw err('この画面を開いている間に、現在の資料が変更されました。内容を確かめて、もう一度確定してください', 409);
         if (old && old !== staged.src.file) { files.remove = [old]; oldFile = old; }
         p.source = {...staged.src}; p.offset = 0; p.anchors = [];
         if (staged.blob) files.put = [{name: staged.src.file, blob: staged.blob}];
