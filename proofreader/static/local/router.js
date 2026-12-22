@@ -410,13 +410,13 @@ const LocalRouter = (() => {
   // ---------- pages ----------
   route('GET', '/api/projects/(?<slug>[^/]+)/search', async ({slug, query}) => {
     await loadProject(slug);
-    const q = OpenITI.pyStrip((query.get('q') || '').toLowerCase()), kind = query.get('filter') || 'all';
+    const matches = searchMatcher(OpenITI.pyStrip(query.get('q') || ''), query.get('exact') === '1'), kind = query.get('filter') || 'all';
     const records = await LocalStore.pages(slug), found = [];
     (await LocalStore.parts(slug)).pages.forEach((pg, i) => {
       const r = records[i] || {};
       if (kind === 'todo' && r.done || kind === 'edited' && r.text === undefined || kind === 'noted' && !r.note) return;
       const note = r.note || '';
-      if (q && !(r.text ?? pg.text).toLowerCase().includes(q) && !note.toLowerCase().includes(q)) return;
+      if (!matches(r.text ?? pg.text) && !matches(note)) return;
       found.push({i, marker: pg.marker || '未割当の末尾', note});
     });
     return found;

@@ -75,3 +75,10 @@ test('a reading is never poured into a page that has words, nor one that would s
   assert.equal(fillFromReading('# \n', '@HEADER 12'), null);
   assert.equal(fillFromReading('# \n', 'alpha PageV01P002 beta'), null);
 });
+test('page search follows the cases shared with Python', () => {
+  const {searchMatcher} = require('../proofreader/static/compare.js');
+  for (const c of require('./fixtures/search/cases.json')) {
+    assert.equal(searchMatcher(c.q)(c.text), c.loose, `loose ${JSON.stringify(c)}`);
+    assert.equal(searchMatcher(c.q, true)(c.text), c.exact, `exact ${JSON.stringify(c)}`);
+  }
+});

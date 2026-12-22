@@ -62,7 +62,7 @@ proofreader/
 
 - 既存のコードに合わせる：Python は短い関数と docstring 1行程度、JS は `const`・アロー関数・`$()` ヘルパーを使った簡潔な書き方。コメントは少なめ。
 - UI の文言・エラーメッセージ・トースト（`toast()`）は日本語。アラビア語の表示部分は `dir="rtl"` と `.ar` クラス（Noto Naskh Arabic）を使う。
-- 比較（差分表示）用の正規化は `compare.js` の `ORTHO` / `normWord` にある。表示のための正規化であって、保存するテキストは正規化しない。
+- 比較（差分表示）用の正規化は `compare.js` の `ORTHO` / `normWord` にある。表示のための正規化であって、保存するテキストは正規化しない。「ページを探す」も同じ規則を使う（`compare.js` の `searchMatcher` と `openiti.matcher`。規則を変えたら両方と `tests/fixtures/search/cases.json` を直す）。
 
 ## リポジトリ
 

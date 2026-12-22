@@ -80,6 +80,26 @@ def parse_yml(text):
     return {k: v for k, v in out.items() if v and not any(p in v for p in PLACEHOLDERS)}
 
 
+# The same letters and marks as ORTHO and normWord in static/compare.js (tests/fixtures/search checks both)
+_FOLD_LETTERS = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "\u0671": "ا", "ى": "ي", "\u06cc": "ي", "ئ": "ي", "ة": "ه", "ؤ": "و",
+                               "\u06a9": "ك", "ء": None})
+_FOLD_MARKS = re.compile("[\u0640\u200c-\u200f\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed]")
+
+
+def fold(text):
+    """Text for a loose search: no vowel signs or tatweel, one form for hamza, ta marbuta and alif maqsura."""
+    return _FOLD_MARKS.sub("", text).translate(_FOLD_LETTERS)
+
+
+def matcher(query, exact=False):
+    """Whether a text contains query. A query with nothing left after folding (a lone hamza or vowel sign) is searched as written."""
+    query = query.casefold().strip()
+    folded = "" if exact else fold(query).strip()
+    if folded:
+        return lambda text: folded in fold(text.casefold())
+    return lambda text: query in text.casefold()
+
+
 def header_meta(text, field):
     """Values like '#META# 020.BookTITLE :: ...' that Shamela-derived texts carry in the header."""
     m = re.search(rf"^#META#\s*[\d.]*\s*{field}\s*::\s*(.+)$", text[:20000], re.M)

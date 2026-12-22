@@ -5,6 +5,7 @@ import json
 import os
 import random
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,25 @@ FIXTURES = Path(__file__).parent / "fixtures" / "openiti"
 WORK = Path(__file__).parent / "fixtures" / "work"
 STATIC = Path(__file__).parent.parent / "proofreader" / "static" / "local"
 inputs = json.loads((FIXTURES / "inputs.json").read_text(encoding="utf-8"))
+
+
+
+class SearchParityTests(unittest.TestCase):
+    """The same cases as tests/compare.test.js."""
+
+    def test_shared_cases(self):
+        for c in json.loads((FIXTURES.parent / "search" / "cases.json").read_text(encoding="utf-8")):
+            with self.subTest(**c):
+                self.assertIs(openiti.matcher(c["q"])(c["text"]), c["loose"])
+                self.assertIs(openiti.matcher(c["q"], True)(c["text"]), c["exact"])
+
+    def test_folding_matches_compare_js_for_every_arabic_character(self):
+        script = "const {normWord} = require(process.argv[1]); let o = ''; for (let c = 0x600; c < 0x700; c++) o += normWord(String.fromCharCode(c), {ortho: true}) + '|'; process.stdout.write(o)"
+        try:
+            out = subprocess.run(["node", "-e", script, str(STATIC.parent / "compare.js")], capture_output=True, check=True).stdout.decode("utf-8")
+        except FileNotFoundError:
+            self.skipTest("node is not installed")
+        self.assertEqual(out, "".join(openiti.fold(chr(c)) + "|" for c in range(0x600, 0x700)))
 
 
 def resolved(ref):

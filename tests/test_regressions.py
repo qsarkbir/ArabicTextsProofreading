@@ -194,6 +194,9 @@ class RegressionTests(unittest.TestCase):
                                 ({'filter': ['todo']}, [1]), ({'filter': ['noted']}, [1]),
                                 ({'filter': ['edited']}, [0]), ({'q': ['check']}, [1])]:
             self.assertEqual([r['i'] for r in server.search_pages(Request(query=query), p['slug'])], expected)
+        store.update_page(p['slug'], 0, text='قِراءة')
+        for query, expected in [({'q': ['قراءه']}, [0]), ({'q': ['قراءه'], 'exact': ['1']}, []), ({'q': ['قِراءة'], 'exact': ['1']}, [0])]:
+            self.assertEqual([r['i'] for r in server.search_pages(Request(query=query), p['slug'])], expected)
 
     def scan(self, p, idx=0, query=None):
         req = Request(query=query)

@@ -539,7 +539,7 @@ def scan(h, slug, idx):
 
 @route("GET", r"/api/projects/(?P<slug>[^/]+)/search")
 def search_pages(h, slug):
-    query = h.query.get("q", [""])[0].casefold().strip()
+    matches = openiti.matcher(h.query.get("q", [""])[0], h.query.get("exact", [""])[0] == "1")
     kind = h.query.get("filter", ["all"])[0]
     w = store.work(slug)
     found = []
@@ -549,7 +549,7 @@ def search_pages(h, slug):
         if kind == "todo" and st.get("done") or kind == "edited" and key not in w["edits"] or kind == "noted" and not st.get("note"):
             continue
         text = w["edits"].get(key, pg["text"])
-        if query and query not in text.casefold() and query not in st.get("note", "").casefold():
+        if not matches(text) and not matches(st.get("note", "")):
             continue
         found.append({"i": i, "marker": pg["marker"] or "未割当の末尾", "note": st.get("note", "")})
     return found

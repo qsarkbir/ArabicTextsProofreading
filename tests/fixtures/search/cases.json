@@ -1,0 +1,21 @@
+[
+ {"text": "عَلَّمَ الإنسانَ", "q": "علم الانسان", "loose": true, "exact": false},
+ {"text": "علم الانسان", "q": "عَلَّمَ الإِنْسَان", "loose": true, "exact": false},
+ {"text": "المدرسة", "q": "المدرسه", "loose": true, "exact": false},
+ {"text": "موسى", "q": "موسي", "loose": true, "exact": false},
+ {"text": "مسؤول شئون", "q": "مسوول شيون", "loose": true, "exact": false},
+ {"text": "كتـــاب", "q": "كتاب", "loose": true, "exact": false},
+ {"text": "قرآن", "q": "قران", "loose": true, "exact": false},
+ {"text": "کتاب فارسی", "q": "كتاب فارسي", "loose": true, "exact": false},
+ {"text": "سماء", "q": "سما", "loose": true, "exact": true},
+ {"text": "سماء", "q": "ء", "loose": true, "exact": true},
+ {"text": "سما", "q": "ء", "loose": false, "exact": false},
+ {"text": "عَلم", "q": "َ", "loose": true, "exact": true},
+ {"text": "علم", "q": "َ", "loose": false, "exact": false},
+ {"text": "Bustan 12", "q": "bustan", "loose": true, "exact": true},
+ {"text": "كتاب", "q": "قلم", "loose": false, "exact": false},
+ {"text": "كتاب", "q": "", "loose": true, "exact": true},
+ {"text": "كتاب", "q": " كتاب ", "loose": true, "exact": true},
+ {"text": "آية", "q": "اية", "loose": true, "exact": false},
+ {"text": "ٱلله", "q": "الله", "loose": true, "exact": false}
+]
