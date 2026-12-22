@@ -42,6 +42,8 @@ def _open(url, timeout=60):
         raise FetchError(f"{e.code} {e.reason}: {url}") from e
     except urllib.error.URLError as e:
         raise FetchError(f"接続できません: {url} ({e.reason})") from e
+    except (OSError, http.client.HTTPException) as e:  # e.g. a timeout while waiting for the response is not a URLError
+        raise FetchError(f"応答がありません: {url} ({e})") from e
 
 
 def _retry_wait(e):
@@ -68,6 +70,8 @@ def download(url, path, limit, progress=None, timeout=60):
         raise FetchError(f"{e.code} {e.reason}: {url}") from e
     except urllib.error.URLError as e:
         raise FetchError(f"接続できません: {url} ({e.reason})") from e
+    except (OSError, http.client.HTTPException) as e:
+        raise FetchError(f"応答がありません: {url} ({e})") from e
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     try:
         with r, tmp.open("wb") as f:
@@ -82,6 +86,8 @@ def download(url, path, limit, progress=None, timeout=60):
                 f.write(chunk)
                 if progress:
                     progress(done, total)
+            if total and done < total:  # read(n) reports a dropped connection as a normal end of file
+                raise FetchError(f"ダウンロードが途中で切れました（{done} / {total} バイト）")
         os.replace(tmp, path)
     except (OSError, http.client.HTTPException) as e:
         raise FetchError(f"ダウンロードに失敗しました: {e}") from e
@@ -91,16 +97,26 @@ def download(url, path, limit, progress=None, timeout=60):
 
 def get_bytes(url, timeout=60):
     with _open(url, timeout) as r:
-        return r.read(), r.headers.get_content_type()
+        try:
+            return r.read(), r.headers.get_content_type()
+        except (OSError, http.client.HTTPException) as e:
+            raise FetchError(f"応答を最後まで受け取れませんでした: {url} ({e})") from e
 
 
 def get_text(url):
     data, _ = get_bytes(url)
-    return data.decode("utf-8")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise FetchError(f"UTF-8のテキストとして読めません: {url}") from e
 
 
 def get_json(url):
-    return json.loads(get_text(url))
+    text = get_text(url)
+    try:
+        return json.loads(text)
+    except ValueError as e:
+        raise FetchError(f"応答を読み取れませんでした: {url}") from e
 
 
 def post_json(url, data, headers, timeout=120):

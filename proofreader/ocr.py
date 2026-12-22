@@ -52,8 +52,8 @@ def transcribe(image_bytes, media_type="image/jpeg", model=MODEL, effort="medium
     if model not in MODELS:
         raise OCRUnavailable(f"このモデルは使えません: {model}")
     fallback = {} if model in NO_FALLBACK else {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
-    client = anthropic.Anthropic()
     try:
+        client = anthropic.Anthropic()
         response = client.beta.messages.create(
             model=model,
             max_tokens=16000,
@@ -76,6 +76,10 @@ def transcribe(image_bytes, media_type="image/jpeg", model=MODEL, effort="medium
         raise OCRUnavailable(f"APIエラー（{e.status_code}）: {e.message}") from e
     except anthropic.APIConnectionError as e:
         raise OCRUnavailable("APIに接続できません。ネットワークを確認してください") from e
+    except TypeError as e:  # the SDK reports missing credentials this way, before sending anything
+        if "authentication" not in str(e):
+            raise
+        raise OCRUnavailable("APIキーが設定されていません。.env に ANTHROPIC_API_KEY を書いて再起動するか、ant auth login を実行してください") from e
 
     if response.stop_reason == "refusal":
         raise OCRUnavailable("このページは読み取りを断られました")

@@ -8,6 +8,7 @@ import csv
 import difflib
 import io
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -17,6 +18,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
 import uuid
 import zipfile
@@ -197,7 +199,10 @@ def import_bundle(h):
 @route("POST", r"/api/projects/upload-text")
 def create_from_file(h):
     name = urllib.parse.unquote(h.headers.get("X-Filename", "text.txt"))
-    text = h.body().decode("utf-8")
+    try:
+        text = h.body().decode("utf-8")
+    except UnicodeDecodeError:
+        raise ApiError("UTF-8のテキストファイルを選択してください")
     if not openiti.split(text)["pages"]:
         raise ApiError("ページ区切り（PageV..P..）がないテキストは校正できません")
     uri = re.sub(r"\.(txt|mARkdown|completed|inProgress)$", "", name)
@@ -868,12 +873,20 @@ def relaunch(py):
             continue
 
 
+SLEEP_GAP = 30  # seconds the watch loop may be late before it counts as the computer having slept
+
+
 def watch(srv, presence=None, interval=5):
     """Shut the server down once no browser tab is left."""
     presence = presence or PRESENCE
+    last = time.monotonic()
     while True:
         time.sleep(interval)
-        if presence.should_exit(time.monotonic()):
+        now = time.monotonic()
+        if now - last > interval + SLEEP_GAP:
+            presence.resume(now)
+        last = now
+        if presence.should_exit(now):
             print("  no browser window is open; shutting down", flush=True)
             srv.shutdown()
             return
@@ -890,6 +903,21 @@ def wait_idle(presence, timeout=120, sleep=time.sleep, interval=0.2):
     return not presence.inflight
 
 
+class LocalServer(ThreadingHTTPServer):
+    # on Windows SO_REUSEADDR would let a second copy of the app listen on the same port
+    allow_reuse_address = os.name != "nt"
+
+
+def already_running(url):
+    """True when this app (the local version) already answers at url."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url + "mode.js", timeout=3) as r:
+            return b"PROOF_MODE = 'http'" in r.read(200)
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 def main():
     py = venv_python(ENV_FILE.parent, sys.executable, os.environ, ocr.available())
     if py and not {"-h", "--help"} & set(sys.argv[1:]):
@@ -900,9 +928,17 @@ def main():
     ap.add_argument("--keep-running", action="store_true", help="do not exit when the browser tabs are closed")
     a = ap.parse_args()
     env_keys = load_env()
-    store.sweep_trash()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}/"
+    try:
+        srv = LocalServer(("127.0.0.1", a.port), Handler)
+    except OSError as e:
+        if not already_running(url):
+            sys.exit(f"cannot listen on port {a.port} ({e}); choose another one with --port")
+        print(f"Proofreader is already running: {url}")
+        if not a.no_browser:
+            webbrowser.open(url)
+        return
+    store.sweep_trash()
     print(f"Proofreader: {url}  (projects in {store.ROOT})")
     if env_keys:
         print(f"  loaded {ENV_FILE.name}: {', '.join(env_keys)}")

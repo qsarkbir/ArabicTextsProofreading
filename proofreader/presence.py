@@ -19,6 +19,12 @@ class Presence:
         with self.lock:
             self.clients[client] = [now, True]
 
+    def resume(self, now):
+        """Restart every grace period, e.g. after the computer slept and no tab could send a heartbeat."""
+        with self.lock:
+            for client in self.clients.values():
+                client[0] = now
+
     def request_started(self):
         with self.lock:
             self.inflight += 1
