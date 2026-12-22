@@ -48,3 +48,14 @@ test('markup stuck to either end of a word is left alone when the word is replac
   assert.deepEqual(changes('alpha #|wrongg end', 'alpha wrong end'), ['alpha #|wrong end']);
   assert.deepEqual(textTokens('~~~~ ~~ word~~~~', options).map(t => t.w), ['word']);
 });
+test('an inserted word keeps line markup attached and stays before the blank lines that end a page', () => {
+  assert.deepEqual(changes('# alpha beta\n~~gamma end\n', 'alpha beta delta gamma end'), ['# alpha beta\n~~delta gamma end\n']);
+  assert.deepEqual(changes('# alpha beta\n\n', 'alpha beta gamma'), ['# alpha beta gamma\n\n']);
+  assert.deepEqual(changes('\n\n# \n', 'alpha beta'), ['\n\n# alpha beta\n']);
+  assert.deepEqual(changes('', 'alpha'), ['alpha']);
+  assert.deepEqual(changes('### |EDITOR|\n', 'alpha'), ['### |EDITOR|\nalpha']);
+});
+test('a word the AI could not read never replaces or enters the text', () => {
+  assert.deepEqual(changes('alpha beta gamma', 'alpha [?] gamma'), [null]);
+  assert.deepEqual(changes('alpha gamma', 'alpha [?] gamma'), [null]);
+});

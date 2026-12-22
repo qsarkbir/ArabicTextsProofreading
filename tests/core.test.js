@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {createSaver, insertWords, insertMarkup} = require('../proofreader/static/core.js');
+const {createSaver, insertWords, insertMarkup, matchNewlines} = require('../proofreader/static/core.js');
 
 test('failed edits survive and newer fields win on retry', async () => {
   let fail = true;
@@ -91,4 +91,9 @@ test('insertMarkup replaces an existing heading prefix', () => {
 
 test('insertMarkup handles a leading empty line', () => {
   assert.equal(insertMarkup(String.fromCharCode(10) + 'a', 0, 0, '# ').text, '# ' + String.fromCharCode(10) + 'a');
+});
+test('an edited page keeps the CRLF line endings of its original', () => {
+  assert.equal(matchNewlines('ONE\ntwo\n', 'one\r\ntwo\r\n'), 'ONE\r\ntwo\r\n');
+  assert.equal(matchNewlines('ONE\ntwo\n', 'one\ntwo\n'), 'ONE\ntwo\n');
+  assert.equal(matchNewlines('ONE\ntwo\n', 'one\r\ntwo\n'), 'ONE\ntwo\n');
 });

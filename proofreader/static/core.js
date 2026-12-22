@@ -41,6 +41,11 @@ function insertWords(text, at, words) {
     + (right && !/^\s/.test(right) ? ' ' : '') + right;
 }
 
+// A textarea turns CRLF into LF; give an edited page the line endings of its original text back
+function matchNewlines(text, original) {
+  return /\r\n/.test(original) && !/(^|[^\r])\n/.test(original) ? text.replace(/\r?\n/g, '\r\n') : text;
+}
+
 // OpenITI mARkdown insertion: inline tags go at the selection end, line-start tags at the start of each touched line
 function insertMarkup(text, start, end, tag) {
   if (tag === '%~%') {
@@ -72,4 +77,4 @@ function insertMarkup(text, start, end, tag) {
   return {text: out + text.slice(prev), start: shift(start), end: shift(end)};
 }
 
-if (typeof module !== 'undefined') module.exports = {createSaver, insertWords, insertMarkup};
+if (typeof module !== 'undefined') module.exports = {createSaver, insertWords, insertMarkup, matchNewlines};

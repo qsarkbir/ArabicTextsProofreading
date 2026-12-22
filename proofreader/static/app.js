@@ -325,7 +325,7 @@ async function homeView(life) {
   $('#file').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const p = await api('POST', '/api/projects/upload-text', f, {'X-Filename': encodeURIComponent(f.name)}); location.hash = `#/p/${p.slug}/setup`; }
-    catch (err) { if (life.alive) toast(err.message, true); }
+    catch (err) { if (life.alive) { toast(err.message, true); e.target.value = ''; } }
   };
 }
 
@@ -401,7 +401,7 @@ async function setupView(slug, from, life) {
         $('#pdfmsg').textContent = `${doc.numPages}ページ。アップロード中…`;
         const r = await api('POST', `/api/projects/${slug}/source/pdf`, f, {'X-Filename': encodeURIComponent(f.name), 'X-Page-Count': String(doc.numPages)});
         await renderMatch(r.draft);
-      } catch (err) { if (life.alive && $('#pdfmsg')) { $('#pdfmsg').textContent = ''; toast(err.message, true); } }
+      } catch (err) { if (life.alive && $('#pdfmsg')) { $('#pdfmsg').textContent = ''; e.target.value = ''; toast(err.message, true); } }
       finally { if (url) { await releasePdf(url); URL.revokeObjectURL(url); } sourceBusy = false; lock(false); }
     };
     if (!p.candidates.length && terms && !browserMode) search();
@@ -741,7 +741,7 @@ async function proofView(slug, idx, life) {
       historyAt = history.length - 1;
     }
     historyButtons();
-    save({text: ed.value === originalDisplay ? pg.original : ed.value});
+    save({text: ed.value === originalDisplay ? pg.original : matchNewlines(ed.value, pg.original)});
     progress(); scheduleDiff();
   };
   const undo = delta => {
@@ -805,7 +805,7 @@ async function proofView(slug, idx, life) {
     try { await flush(); } catch (e) { return; }
     if (!life.alive) return;
     const done = new Set(p.done);
-    for (let k = 1; k <= N; k++) { const i = (idx + k) % N; if (!done.has(i)) return go(i); }
+    for (let k = 1; k <= N; k++) { const i = (idx + k) % N; if (!done.has(i)) { if (i === idx) { toast('未確認のページは、いま開いているこのページだけです'); return; } return go(i); } }
     toast('すべてのページが確認済みです');
   };
   $('#todo').onclick = nextTodo;
@@ -953,7 +953,7 @@ async function proofView(slug, idx, life) {
     blocks.forEach(([a1, a2, b1, b2], bi) => {
       const alt = B.slice(b1, b2).map(t => t.w).join(' ');
       if (a1 === a2) {
-        const at = a1 < A.length ? A[a1].start : text.length;
+        const at = insertionPoint(text, A, a1);
         html += esc(text.slice(pos, at)) + `<button class="chip ins ar" data-b="${bi}" title="AIの読みにある語を挿入">${esc(alt)}</button>`;
         pos = at;
       } else {

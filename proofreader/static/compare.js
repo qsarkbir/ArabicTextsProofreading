@@ -100,13 +100,24 @@ function diffBlocks(A, B, options = {}) {
     .filter(([a1, a2, b1, b2]) => !options.space || A.slice(a1, a2).map(t => t.n).join('') !== B.slice(b1, b2).map(t => t.n).join(''));
 }
 
+// Where the words missing before token i go: right before that word (after markup stuck to it), or at the end of the last
+// written line, so that the blank lines before the page marker stay behind the text
+function insertionPoint(text, A, i) {
+  if (i < A.length) return A[i].start;
+  const end = text.trimEnd().length;
+  if (!end || text.slice(text.lastIndexOf('\n', end - 1) + 1, end).startsWith('### |EDITOR|')) return text.length;
+  return end + text.slice(end).match(/^[ \t]*/)[0].length;
+}
+
 // Do not infer absence from an incomplete reading or replace structural boundaries.
 function readingPatch(text, A, B, block, truncated = false) {
   const [a1, a2, b1, b2] = block;
   const alt = B.slice(b1, b2).map(t => t.w).join(' ');
   if (truncated && a2 > a1) return null;
+  if (/\[[?؟]\]/.test(alt)) return null; // [?] marks a word the AI could not read
   if (a1 === a2) {
-    const at = a1 < A.length ? A[a1].start : text.length;
+    const at = insertionPoint(text, A, a1);
+    if (a1 < A.length) return text.slice(0, at) + alt + ' ' + text.slice(at);
     return insertWords(text, at, alt);
   }
   const start = A[a1].start;
@@ -123,5 +134,5 @@ function readingPatch(text, A, B, block, truncated = false) {
 
 if (typeof module !== 'undefined') {
   var {insertWords} = require('./core.js');
-  module.exports = {normWord, textTokens, ocrTokens, diffBlocks, readingPatch};
+  module.exports = {normWord, textTokens, ocrTokens, diffBlocks, insertionPoint, readingPatch};
 }

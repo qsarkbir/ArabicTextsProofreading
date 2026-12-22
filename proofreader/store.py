@@ -44,7 +44,13 @@ HISTORY_LIMIT = 100   # entries kept per page; the original text is always resto
 def _write_json(path, data):
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    for wait in (0.02, 0.05, 0.1, 0.2, 0.4, None):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:  # Windows: another request (or a virus scanner) has the file open for a moment
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def _dir(slug):
