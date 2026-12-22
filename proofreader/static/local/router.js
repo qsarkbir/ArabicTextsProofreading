@@ -235,12 +235,20 @@ const LocalRouter = (() => {
     return projectView(p.slug);
   });
 
+  // 資料を差し替えると消える PDF（server.py の replaced_pdfs）
+  const oldFiles = src => [src && (src.type === 'pdf' ? src.file : src.type === 'ia' ? src.pdf_file : null)].filter(Boolean);
+
   // 選んだ資料を確定（mapping）まで脇に置く（server.py の stage）
   const stage = async (slug, src, blob) => {
     const old = DRAFTS.get(slug);
     if (old) forget(`draft:${slug}:${old.src.revision}`);
     DRAFTS.set(slug, {src, blob});
-    return {...(await projectView(slug)), draft: sourceView(src)};
+    const replaces = [];
+    for (const name of oldFiles((await loadProject(slug)).source)) {
+      const file = await LocalStore.getFile(slug, name);
+      if (file) replaces.push({name, size: file.size});
+    }
+    return {...(await projectView(slug)), draft: {...sourceView(src), replaces}};
   };
 
   // ---------- Internet Archive（server.py の ia_search / set_ia / ia_pdf_*）：ブラウザから直接取得する（D-27） ----------
@@ -360,7 +368,7 @@ const LocalRouter = (() => {
       const files = {};
       oldFile = null;
       if (staged) {
-        const old = p.source && (p.source.type === 'pdf' ? p.source.file : p.source.type === 'ia' ? p.source.pdf_file : null); // 置き換える資料の PDF
+        const [old] = oldFiles(p.source); // 置き換える資料の PDF
         if (old && old !== staged.src.file) { files.remove = [old]; oldFile = old; }
         p.source = {...staged.src}; p.offset = 0; p.anchors = [];
         if (staged.blob) files.put = [{name: staged.src.file, blob: staged.blob}];

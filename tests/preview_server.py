@@ -108,6 +108,7 @@ def main():
         store.file_path(q['slug'], 'fixture.pdf').write_bytes(synthetic_pdf(5))
         q['source'] = {'type': 'pdf', 'file': 'fixture.pdf', 'revision': 'fixture', 'title': 'PDF fixture', 'count': 5}
         store.save_project(q['slug'], q)
+        store.file_path(q['slug'], f"source-{'0' * 32}.pdf").write_bytes(synthetic_pdf(1))  # left behind by an earlier version
         port = int(os.environ.get('PROOF_PREVIEW_PORT', '8772'))
         with ThreadingHTTPServer(('127.0.0.1', port), PreviewHandler) as http:
             print(f'UI fixture: http://127.0.0.1:{port}/#/p/ui-fixture/0 and #/p/pdf-fixture/0', flush=True)

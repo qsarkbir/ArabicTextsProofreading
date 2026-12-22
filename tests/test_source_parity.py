@@ -30,7 +30,7 @@ def norm(value, volatile):
                 v = "<pdf>"
             elif k == "url" and isinstance(v, str):
                 v = "<url>"  # /api/projects/<slug>/scan/<idx> here, the direct IIIF image URL in the browser version
-            elif k == "file" and isinstance(v, str) and re.fullmatch(r"source-[0-9a-f]{32}\.pdf", v):
+            elif k in ("file", "name") and isinstance(v, str) and re.fullmatch(r"upload-[0-9a-f]{32}\.pdf", v):
                 v = "<file>"
             elif k == "revision" and isinstance(v, str) and HEX.match(v):
                 v = "<revision>"

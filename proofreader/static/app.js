@@ -237,6 +237,45 @@ function confirmDelete(p, {life, api, done}) {
   $('#delword', dlg).focus();
 }
 
+// 使われていない PDF（ローカル版）：以前の版で資料を差し替えたときに残ったもの。選んだものだけ消す
+function confirmUnusedPdfs(files, {life, api, done}) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'delete-dialog';
+  dlg.setAttribute('aria-labelledby', 'unusedtitle');
+  dlg.innerHTML = `<h2 id="unusedtitle">使われていないPDFを削除</h2>
+    <p>資料を差し替えたときなどに残ったPDFです。校正の内容やAIの読み取り結果には影響しませんが、<b>削除すると元に戻せません。</b>手元に元のPDFが無いものは、開いて保存してから削除してください。</p>
+    <div class="unused-list">${files.map((f, i) => `<div><label><input type="checkbox" data-i="${i}" checked> <span class="ar">${esc(f.title)}</span>
+      <span class="muted small">${esc(f.time)} ・ ${megabytes(f.size)}${f.name.endsWith('.tmp') ? ' ・ ダウンロードの途中' : ''}</span></label>
+      ${f.name.endsWith('.tmp') ? '' : `<a class="small" target="_blank" rel="noopener" href="/api/projects/${encodeURIComponent(f.slug)}/files/${encodeURIComponent(f.name)}">開く</a>`}</div>`).join('')}</div>
+    <div class="row"><button type="button" id="unusedcancel">キャンセル</button><button type="button" class="danger" id="unusedgo"></button></div>
+    <p id="unusederr" class="err" role="alert"></p>`;
+  document.body.appendChild(dlg);
+  const close = () => { try { dlg.close(); } catch {} dlg.remove(); };
+  life.cleanup.push(close);
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  $('#unusedcancel', dlg).onclick = close;
+  const go = $('#unusedgo', dlg);
+  const chosen = () => [...dlg.querySelectorAll('[data-i]:checked')].map(b => files[b.dataset.i]);
+  const count = () => {
+    const list = chosen();
+    go.disabled = !list.length;
+    go.textContent = `選んだ${list.length}個を削除する（${megabytes(list.reduce((n, f) => n + f.size, 0))}）`;
+  };
+  dlg.addEventListener('change', count);
+  count();
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      const r = await api('POST', '/api/unused-pdfs/delete', {files: chosen().map(({slug, name}) => ({slug, name}))});
+      close();
+      toast(r.failed ? `${r.deleted}個を削除しました。${r.failed}個は使用中のため削除できませんでした。PDFを閉じてからもう一度試してください` : `${r.deleted}個のPDFを削除しました`, !!r.failed);
+      if (life.alive) await done();
+    } catch (e) { go.disabled = false; $('#unusederr', dlg).textContent = `削除できませんでした：${e.message}`; }
+  };
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+  $('#unusedcancel', dlg).focus();
+}
+
 async function homeView(life) {
   const api = life.api;
   document.title = 'OpenITI 校正';
@@ -270,9 +309,19 @@ async function homeView(life) {
       <h2>校正中のテキスト</h2>
       ${browserMode ? '<p class="muted small">このブラウザの中に保存されます。サイトのデータを消したり、容量が足りなくなったりすると失われることがあります。「バックアップを書き出す」で定期的にファイルへ保存してください。</p><p class="muted small" id="usage"></p>' : ''}
       <div id="plist">${await table()}</div>
+      <p class="small needs-server" id="unused" hidden></p>
     </div>
     <div class="row needs-server" style="margin-top:12px"><button id="quit">アプリを終了</button></div></div>`;
-  const refresh = async () => { $('#plist').innerHTML = await table(); if (browserMode) $('#usage').textContent = await storageNote(); };
+  const refresh = async () => { $('#plist').innerHTML = await table(); if (browserMode) $('#usage').textContent = await storageNote(); else await showUnused(); };
+  const showUnused = async () => {
+    const files = await api('GET', '/api/unused-pdfs');
+    if (!life.alive) return;
+    const note = $('#unused');
+    note.hidden = !files.length;
+    note.innerHTML = files.length ? `使われていないPDFが${files.length}個あります（合計 ${megabytes(files.reduce((n, f) => n + f.size, 0))}）。 <button>確認して削除</button>` : '';
+    if (files.length) $('button', note).onclick = () => confirmUnusedPdfs(files, {life, api, done: refresh});
+  };
+  if (!browserMode) showUnused().catch(() => {}); // 一覧の表示を待たせない
   if (browserMode) {
     storageNote().then(t => { if (life.alive) $('#usage').textContent = t; });
     if (typeof BroadcastChannel !== 'undefined') { // 別のタブでの保存・作成・バックアップを一覧に反映する
@@ -430,6 +479,7 @@ async function setupView(slug, from, life) {
         <p class="help">左のテキスト（${esc(pg.marker)}）と同じページが右に出るまで、画像の番号を動かしてください。変更は確定時に保存します。${draft
           ? '確定すると資料を切り替え、これまでの画像の対応と途中ページの補正を解除します。'
           : '対応を変更して確定すると、途中ページの補正を解除して全ページに適用します。'}「キャンセル」では何も変更しません。</p>
+        ${draft?.replaces?.length ? `<p class="help" id="replaces"><b>確定すると、前のPDF（${megabytes(draft.replaces.reduce((n, f) => n + f.size, 0))}）は${browserMode ? 'このブラウザ' : '作業フォルダー'}から削除され、元に戻せません。</b>元のPDFが手元に無い場合は、確定する前に保存してください${browserMode ? '。' : `（${draft.replaces.map(f => `<a target="_blank" rel="noopener" href="/api/projects/${slug}/files/${encodeURIComponent(f.name)}">前のPDFを開く</a>`).join('、')}）。`}</p>` : ''}
         <div class="row">
           <span>資料：<b>${esc(src.title || src.id || '')}</b>（${total}枚）${draft ? ' <span class="badge b-warn">未確定</span>' : ''}</span>
           <button id="chg">資料を選び直す</button>

@@ -102,7 +102,23 @@ def stage(slug, src):
     """Keep a newly chosen source aside so that choosing (or cancelling) changes nothing yet."""
     src["revision"] = uuid.uuid4().hex
     DRAFTS[slug] = src
-    return project_view(slug) | {"draft": source_view(src)}
+    return project_view(slug) | {"draft": source_view(src) | {"replaces": replaced_pdfs(slug)}}
+
+
+def replaced_pdfs(slug):
+    """PDFs of the current source, which are deleted when a new source is confirmed: [{name, size}]."""
+    paths = [store.file_path(slug, n) for n in sorted(store.source_files(store.load(slug)["source"]))]
+    return [{"name": p.name, "size": p.stat().st_size} for p in paths if p.is_file()]
+
+
+def busy_pdfs(slug):
+    """PDFs waiting for confirmation or being downloaded."""
+    out = store.source_files(DRAFTS.get(slug))
+    with PDF_LOCK:
+        job = PDF_JOBS.get(slug)
+        if job and job["state"] == "running":
+            out.add(store.ia_pdf_name(job))
+    return out
 
 
 def image_for(p, i, index=None, draft=""):
@@ -299,7 +315,7 @@ def ia_source(slug):
     src = p["source"]
     if not src or src["type"] != "ia":
         raise ApiError("Internet Archive の資料ではありません")
-    return p, src, f"ia-{re.sub(r'[^A-Za-z0-9._-]', '_', str(src.get('revision') or src['id']))}.pdf"
+    return p, src, store.ia_pdf_name(src)
 
 
 class Stopped(Exception):
@@ -309,7 +325,7 @@ class Stopped(Exception):
 def pdf_download(slug, revision, info, url, path, job=None):
     def progress(done, total):
         if job is not None and PDF_JOBS.get(slug) is not job:
-            raise Stopped("プロジェクトが削除されたため、ダウンロードを中止しました")
+            raise Stopped("プロジェクトの削除か資料の変更のため、ダウンロードを中止しました")
         current = PDF_JOBS.get(slug)
         if current and current["revision"] == revision:
             current["bytes"], current["total"] = done, total or info["size"]
@@ -321,9 +337,14 @@ def pdf_download(slug, revision, info, url, path, job=None):
     except Exception as e:
         end = {"state": "error", "error": f"PDFを保存できませんでした: {e}"}
     with PDF_LOCK:
-        job = PDF_JOBS.get(slug)
-        if job and job["revision"] == revision:
-            job.update(end)
+        current = PDF_JOBS.get(slug)
+        if current and current["revision"] == revision:
+            current.update(end)
+    if job is not None and current is not job:  # finished just as the source was replaced: nothing will use the file
+        try:
+            store.remove_files(slug, [path.name])
+        except KeyError:
+            pass
     PRESENCE.request_finished()
 
 
@@ -438,7 +459,7 @@ def set_pdf(h, slug):
     count = int(h.headers.get("X-Page-Count") or 0)
     if count < 1:
         raise ApiError("PDFのページ数を確認できませんでした")
-    name = f"source-{uuid.uuid4().hex}.pdf"
+    name = f"upload-{uuid.uuid4().hex}.pdf"
     store.file_path(slug, name).write_bytes(data)
     return stage(slug, {"type": "pdf", "file": name,
                         "title": urllib.parse.unquote(h.headers.get("X-Filename", name)), "count": count})
@@ -456,8 +477,11 @@ def get_file(h, slug, name):
 def set_mapping(h, slug):
     body = h.json()
     p = store.load(slug)
+    old = p["source"]
     if "source" in body:
-        p["source"] = draft_for(slug, body["source"])
+        p["source"] = new = draft_for(slug, body["source"])
+        if new["type"] == "pdf" and not store.file_path(slug, new["file"]).is_file():
+            raise ApiError("選んだPDFが見つかりません。PDFを選び直してください", HTTPStatus.CONFLICT)
         p["offset"], p["anchors"] = 0, []
     if "offset" in body:
         p["offset"] = int(body["offset"])
@@ -469,8 +493,50 @@ def set_mapping(h, slug):
         p["anchors"].sort()
     store.save_project(slug, p)
     if "source" in body:
-        DRAFTS.pop(slug, None)
+        if DRAFTS.get(slug) is new:
+            DRAFTS.pop(slug, None)
+        drop_replaced(slug, old)
     return project_view(slug)
+
+
+def drop_replaced(slug, old):
+    """After a new source is saved: stop a download for the old one, then delete its PDFs and uploads that were never confirmed."""
+    if old and old["type"] == "ia":
+        with PDF_LOCK:
+            job = PDF_JOBS.get(slug)
+            if job and job["revision"] == str(old.get("revision") or old["id"]):
+                PDF_JOBS.pop(slug, None)
+    store.remove_files(slug, store.source_files(old))
+    store.sweep_uploads(slug, store.source_files(DRAFTS.get(slug)))
+
+
+@route("GET", r"/api/unused-pdfs")
+def unused_pdfs(h):
+    """PDFs left behind by earlier versions (or by a failed delete), per project. Nothing is deleted without the user's choice."""
+    out = []
+    for p in store.list_projects():
+        try:
+            out += [f | {"slug": p["slug"], "title": p["title"] or p["uri"]} for f in store.unused_pdfs(p["slug"], busy_pdfs(p["slug"]))]
+        except (KeyError, OSError):
+            continue
+    return out
+
+
+@route("POST", r"/api/unused-pdfs/delete")
+def delete_unused_pdfs(h):
+    """Delete the listed PDFs, checking again that each is still unused."""
+    files = h.json().get("files")
+    if not isinstance(files, list) or not all(isinstance(f, dict) and isinstance(f.get("slug"), str) and isinstance(f.get("name"), str) for f in files):
+        raise ApiError("削除するPDFを指定してください")
+    deleted, failed = 0, 0
+    for slug in sorted({f["slug"] for f in files}):
+        try:
+            names = {f["name"] for f in files if f["slug"] == slug} & {f["name"] for f in store.unused_pdfs(slug, busy_pdfs(slug))}
+            left = len(store.remove_files(slug, names))
+        except KeyError:  # the project is gone, and its files with it
+            continue
+        deleted, failed = deleted + len(names) - left, failed + left
+    return {"deleted": deleted, "failed": failed}
 
 
 # ---------- pages ----------
@@ -939,6 +1005,7 @@ def main():
             webbrowser.open(url)
         return
     store.sweep_trash()
+    store.sweep_all_uploads()
     print(f"Proofreader: {url}  (projects in {store.ROOT})")
     if env_keys:
         print(f"  loaded {ENV_FILE.name}: {', '.join(env_keys)}")

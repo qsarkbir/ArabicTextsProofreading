@@ -201,7 +201,7 @@ test('PDF source routes replay the steps of tests/fixtures/source and match serv
     if (Array.isArray(v)) return v.map(x => norm(x, volatile));
     if (!v || typeof v !== 'object') return v;
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'pdf' && x ? '<pdf>'
-      : k === 'file' && /^source-[0-9a-f]{32}\.pdf$/.test(x) ? '<file>' : k === 'revision' && /^[0-9a-f]{32}$/.test(x) ? '<revision>'
+      : (k === 'file' || k === 'name') && /^source-[0-9a-f]{32}\.pdf$/.test(x) ? '<file>' : k === 'revision' && /^[0-9a-f]{32}$/.test(x) ? '<revision>'
       : k === 'key' && volatile ? '<key>' : norm(x, volatile)]));
   };
   const pick = r => Object.fromEntries(['slug', 'offset', 'anchors', 'source', 'draft'].map(k => [k, r[k]]));
