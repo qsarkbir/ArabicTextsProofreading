@@ -47,7 +47,7 @@ proofreader/
 - 記号の挿入は `core.js` の `insertMarkup`（Node テストから読む）。`app.js` の「記号：」ボタンから呼ぶ。
 - IA の PDF 保存は `sources.ia_pdf` → `net.download` で `files/ia-<revision>.pdf` に取得する。進行状況は `server.PDF_JOBS`、ルートは `/api/projects/<slug>/source/ia/pdf`（`/attach`・`/detach` を含む）。保存したファイル名は資料の `pdf_file` に記録し、`image_for` は `pdf_file` があれば `pdf` を返す（キーは従来どおり）。
 - プロジェクトの削除は `DELETE /api/projects/<slug>`（`store.delete_project`、ブラウザ版は `LocalStore.deleteProject`。D-34）。ホームのダイアログで「削除」の入力を求める。
-- 資料の差し替え後の PDF の削除は `server.drop_replaced`、未確定の `upload-*.pdf` は `store.sweep_uploads`（確定時と起動時）、以前の版で残った PDF は `/api/unused-pdfs`（利用者が選んだものだけ）。削除は必ず `store.remove_files` を通す（使用中のものを消さない。D-45）。
+- 資料の差し替え後の PDF の削除は `server.drop_replaced`、未確定の `upload-*.pdf` は `store.sweep_uploads`（確定時と起動時）、以前の版で残った PDF は `/api/unused-pdfs`（利用者が選んだものだけ）。削除は必ず `store.remove_files` を通す（使用中のものを消さない。D-45）。`project.json` の変更は `store.update_project` で読み込みから保存までを1つのロックで行う（古い内容の書き戻しを防ぐ）。
 - `send_file` は `Range` に対応する（大きな PDF を部分ずつ読む）。
 
 ## 守るべきこと

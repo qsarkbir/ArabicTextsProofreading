@@ -157,6 +157,13 @@ def main():
             page.get_by_role('button', name='資料を選び直す').click()
             page.locator('#pdf').set_input_files(str(pdf))
             expect(page.locator('#replaces')).to_contain_text('作業フォルダーから削除され', timeout=60000)
+            fixture = next(Path('tests').glob('preview-*')) / 'pdf-fixture' / 'project.json'
+            changed = json.loads(fixture.read_text(encoding='utf-8'))
+            changed['source']['revision'] = 'changed-in-another-tab'
+            fixture.write_text(json.dumps(changed), encoding='utf-8')
+            page.get_by_role('button', name='この資料と対応で確定する').click()
+            expect(page.locator('#toast')).to_contain_text('現在の資料が変更されました')
+            expect(page.locator('#replaces')).to_be_visible()
             page.get_by_role('button', name='この資料と対応で確定する').click()
             expect(page.locator('#imgview canvas')).to_be_visible(timeout=60000)
             with urllib.request.urlopen(base + '/api/unused-pdfs') as r:

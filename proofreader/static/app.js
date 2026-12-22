@@ -457,7 +457,7 @@ async function setupView(slug, from, life) {
   };
 
   // draft: a newly chosen source that the server keeps aside until this mapping is confirmed
-  const renderMatch = async draft => {
+  const renderMatch = async (draft, keep = null) => {
     const src = draft || p.source, draftQ = draft ? `&draft=${draft.revision}` : '';
     let ref = from;
     if (ref == null) {
@@ -469,7 +469,7 @@ async function setupView(slug, from, life) {
       }
     }
     const pg = await api('GET', `/api/projects/${slug}/pages/${ref}`);
-    let img = !draft && pg.image ? pg.image.index : ref;
+    let img = keep ?? (!draft && pg.image ? pg.image.index : ref);
     const initialImg = img;
     const total = src.count;
     view.innerHTML = `<div class="wrap">
@@ -537,7 +537,19 @@ async function setupView(slug, from, life) {
         if (draft) await api('POST', `/api/projects/${slug}/mapping`, {source: draft.revision, offset: img - ref, clear_anchors: true});
         else if (img !== initialImg) await api('POST', `/api/projects/${slug}/mapping`, {offset: img - ref, clear_anchors: true});
         location.hash = `#/p/${slug}/${ref}`;
-      } catch (e) { if (life.alive) { toast(e.message, true); $('#ok').disabled = false; } }
+      } catch (e) {
+        if (!life.alive) return;
+        toast(e.message, true);
+        if (draft && e.status === 409) { // 別のタブで資料が変わった：いま消えることになる PDF を示し直してから、もう一度確定してもらう
+          try {
+            const r = await api('POST', `/api/projects/${slug}/source/draft`, {draft: draft.revision});
+            p = r;
+            if (life.alive) { from = ref; await renderMatch(r.draft, img); }
+            return;
+          } catch {}
+        }
+        if (life.alive && $('#ok')) $('#ok').disabled = false;
+      }
     };
     show();
 

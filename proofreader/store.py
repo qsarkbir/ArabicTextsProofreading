@@ -22,7 +22,7 @@ from pathlib import Path
 from . import openiti
 
 ROOT = Path(os.environ.get("PROOF_DATA", Path(__file__).resolve().parent.parent / "projects"))
-_lock = threading.Lock()
+_lock = threading.RLock()  # re-entrant: update_project runs its change under the lock
 _cache = {}
 
 
@@ -148,6 +148,15 @@ def save_project(slug, project):
         _write_json(_dir(slug) / "project.json", project)
 
 
+def update_project(slug, change):
+    """Read project.json, apply change(project) and write it in one step, so that no request writes back an older setup. Nothing is written if change raises."""
+    with _lock:
+        project = load(slug)
+        change(project)
+        _write_json(_dir(slug) / "project.json", project)
+        return project
+
+
 def parts(slug):
     """Split original text, cached per slug since it never changes."""
     if slug not in _cache:
@@ -264,7 +273,7 @@ def file_path(slug, name):
 
 
 APP_PDF = re.compile(r"(source|(source|upload)-[0-9a-f]{32}|ia-[A-Za-z0-9._-]+)\.pdf(\.[0-9a-f]{32}\.tmp)?")  # names this app gives; anything else in files/ is left alone
-UPLOAD = "upload-*.pdf"  # chosen in setup; one that no source uses was never confirmed
+UPLOAD = re.compile(r"upload-[0-9a-f]{32}\.pdf")  # chosen in setup; one that no source uses was never confirmed
 
 
 def ia_pdf_name(src):
@@ -302,7 +311,7 @@ def remove_files(slug, names):
 
 def sweep_uploads(slug, keep=()):
     """Remove PDFs that were chosen in setup but never confirmed."""
-    return remove_files(slug, {p.name for p in (_dir(slug) / "files").glob(UPLOAD)} - set(keep))
+    return remove_files(slug, {p.name for p in (_dir(slug) / "files").glob("*") if UPLOAD.fullmatch(p.name)} - set(keep))
 
 
 def unused_pdfs(slug, keep=()):

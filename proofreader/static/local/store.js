@@ -81,11 +81,12 @@ const LocalStore = (() => {
   const listProjects = () => run(['projects'], 'readonly', tx => request(tx.objectStore('projects').getAll()));
   const getProject = slug => run(['projects'], 'readonly', tx => request(tx.objectStore('projects').get(slug)));
 
-  // 読み → mutate → 書きを1つのトランザクションで行う。mutate が {put: [{name, blob}], remove: [name]} を返すと、同じトランザクションで files も書く
+  // 読み → mutate(project, 保存済みのファイル名) → 書きを1つのトランザクションで行う。mutate が {put: [{name, blob}], remove: [name]} を返すと、同じトランザクションで files も書く
   const updateProject = (slug, mutate) => run(['projects', 'files'], 'readwrite', async tx => {
     const s = tx.objectStore('projects'), p = await request(s.get(slug));
     if (!p) throw notFound();
-    const files = mutate(p) || {};
+    const keys = await request(tx.objectStore('files').getAllKeys(fileRange(slug)));
+    const files = mutate(p, keys.map(k => k[1])) || {};
     s.put(p);
     for (const name of files.remove || []) tx.objectStore('files').delete([slug, name]);
     for (const {name, blob} of files.put || []) tx.objectStore('files').put({slug, name, blob});

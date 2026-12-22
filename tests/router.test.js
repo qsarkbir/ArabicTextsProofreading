@@ -45,7 +45,7 @@ const memory = () => {
     listProjects: async () => [...projects.values()],
     getProject: async slug => projects.get(slug),
     updateProject: async (slug, mutate) => {
-      const p = projects.get(slug), copy = structuredClone(p), out = mutate(copy) || {}; // 本物と同じく、失敗したら何も変えない
+      const p = projects.get(slug), copy = structuredClone(p), out = mutate(copy, [...files.keys()].filter(k => k.startsWith(`${slug}/`)).map(k => k.slice(slug.length + 1))) || {}; // 本物と同じく、失敗したら何も変えない
       projects.set(slug, copy);
       for (const name of out.remove || []) files.delete(`${slug}/${name}`);
       for (const {name, blob} of out.put || []) files.set(`${slug}/${name}`, blob);
@@ -382,6 +382,28 @@ test('retired URLs go to the releaser: confirm, replace and re-attach leave no p
   assert.deepEqual(router.urlsOf(slug, false), []);
   assert.equal(made.length, 5);
   router.revokeUrls();
+});
+
+test('confirming is refused when another tab changed the source meanwhile, until the new list of deleted PDFs has been shown', async () => {
+  globalThis.LocalStore = memory();
+  const tab = () => { delete require.cache[require.resolve('../proofreader/static/local/router.js')]; return require('../proofreader/static/local/router.js'); };
+  const a = tab(), b = tab(); // each tab has its own drafts
+  const {slug} = await a.handle('POST', '/api/projects/upload-text', new Blob(['one PageV01P001\n']), {'X-Filename': 'two-tabs'});
+  const pick = async t => (await t.handle('POST', `/api/projects/${slug}/source/pdf`, pdfBlob('%PDF-x'), {'X-Page-Count': '1', 'X-Filename': 'f.pdf'})).draft;
+  const confirm = (t, d) => t.handle('POST', `/api/projects/${slug}/mapping`, {source: d.revision, offset: 0});
+  const first = await pick(a), other = await pick(b);
+  assert.deepEqual(first.replaces, []);
+  await confirm(b, other);
+  const before = await LocalStore.getProject(slug);
+  await assert.rejects(confirm(a, first), e => e.status === 409 && /変更されました/.test(e.message));
+  assert.deepEqual(await LocalStore.getProject(slug), before);
+  assert.ok(await LocalStore.getFile(slug, other.file));
+  const again = (await a.handle('POST', `/api/projects/${slug}/source/draft`, {draft: first.revision})).draft;
+  assert.deepEqual(again.replaces.map(f => f.name), [other.file]);
+  await confirm(a, first);
+  assert.equal(await LocalStore.getFile(slug, other.file), undefined);
+  assert.ok(await LocalStore.getFile(slug, first.file));
+  await assert.rejects(a.handle('POST', `/api/projects/${slug}/source/draft`, {draft: first.revision}), e => e.status === 409);
 });
 
 test('clearDrafts drops the staged PDF of every project except the one in setup', async () => {
