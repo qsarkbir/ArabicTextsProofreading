@@ -83,6 +83,7 @@ td .ar{font-size:17px}
 .diff .chip:hover{background:var(--warn)}
 .diff .chip.del{font-family:system-ui,sans-serif;font-size:11px}
 .diff .nodiff{margin:0;font-family:system-ui,sans-serif;font-size:14px;line-height:1.6;color:var(--ok-ink);white-space:normal}
+.fill p{margin:6px 0 0;font-size:13px;line-height:1.6}
 .diff .chip.ins::before{content:"＋";margin-left:2px}
 .ocrraw{white-space:pre-wrap;font-size:16px;line-height:1.9;color:var(--muted);background:var(--bg);border-radius:8px;padding:8px 12px;max-height:30vh;overflow:auto}
 details summary{cursor:pointer;color:var(--muted);font-size:12px}
